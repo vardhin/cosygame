@@ -185,8 +185,6 @@ private class Store(val context:Context){
  }
  fun monthlySeconds(h:String,m:String)=(0..3).sumOf{seconds(h,it,m)}
  fun completed(hobbies:List<String>,m:String)=hobbies.sumOf{(monthlySeconds(it,m)/1800).coerceIn(0,24).toInt()}
- fun noteUnlocked(m:String)=p.getBoolean("monthNoteUnlocked|"+m,false)
- fun unlockNote(m:String){if(!noteUnlocked(m))p.edit().putBoolean("monthNoteUnlocked|"+m,true).apply()}
  fun monthlyProgress(hobbies:List<String>,m:String)=hobbies.sumOf{monthlySeconds(it,m).coerceIn(0,43200)}.toFloat()/(hobbies.size.coerceAtLeast(1)*43200f)
  fun picture(m:String):String{
  val k="monthlyArt|"+m
@@ -337,53 +335,8 @@ private val iconPaths=mapOf(
  }
 }
 
-// Each calendar month has a stable note; no network access or AI needed.
-// Historical facts: https://archive.artic.edu/van-gogh-bedrooms/about-paintings
-// https://archive.artic.edu/van-gogh-bedrooms/portraits
-// https://www.metmuseum.org/ja/essays/hokusai-great-wave
-// https://www.metmuseum.org/essays/woodblock-prints-in-the-ukiyo-e-style
-// https://publications.artic.edu/renoir/reader/monet/section/135621
-// https://publications.artic.edu/node/135623
-// Quotations: Project Gutenberg ebooks 205 and 3773.
-private data class MonthNote(val heading:String,val body:String,val credit:String)
-private val monthNotes=listOf(
- MonthNote("A little discovery","Van Gogh painted three versions of his bedroom in Arles. The third was a gift for his mother and sister.","Art Institute of Chicago · Van Gogh's Bedrooms"),
- MonthNote("A line to keep","Morning is when I am awake and there is a dawn in me.","Henry David Thoreau · Walden"),
- MonthNote("A little discovery","The Great Wave belongs to Hokusai's Thirty-six Views of Mount Fuji, a series that used the then-newly available Prussian blue pigment.","The Metropolitan Museum of Art · The Great Wave: Anatomy of an Icon"),
- MonthNote("A quiet thought","An ordinary afternoon can hold an extraordinary amount of colour.","Cozy Corner"),
- MonthNote("A little discovery","Monet returned to his water garden again and again, making the changing light and reflections the subject of a whole series.","Art Institute of Chicago · Water Lilies, 1906"),
- MonthNote("A line to keep","Have nothing in your houses that you do not know to be useful or believe to be beautiful.","William Morris · Hopes and Fears for Art"),
- MonthNote("A quiet thought","A painting of a familiar place is also a portrait of the person who noticed it.","Cozy Corner"),
- MonthNote("A little discovery","Japanese woodblock artists could use several carved blocks to produce different colours in a single print.","The Metropolitan Museum of Art · Woodblock Prints in the Ukiyo-e Style"),
- MonthNote("A quiet thought","The same window can frame a thousand different skies.","Cozy Corner"),
- MonthNote("A little discovery","Van Gogh changed the portraits hanging above the bed in his three versions of The Bedroom.","Art Institute of Chicago · The Portraits"),
- MonthNote("A quiet thought","Not every beautiful thing needs an audience.","Cozy Corner"),
- MonthNote("A quiet thought","The smallest marks are part of the whole picture.","Cozy Corner"),
- MonthNote("A quiet thought","A familiar melody can make an unfamiliar place feel like home.","Cozy Corner"),
- MonthNote("A quiet thought","A blank page and a quiet room are a landscape of possibilities.","Cozy Corner"),
- MonthNote("A little discovery","Monet's monumental water-lily panels were installed at the Musée de l'Orangerie in Paris in 1927.","Art Institute of Chicago · Water Lily Pond, 1917/19"),
- MonthNote("A quiet thought","There are many ways to remember a day: a photograph, a sentence, a song, a colour.","Cozy Corner"),
- MonthNote("A quiet thought","The hours spent making things become a little world of their own.","Cozy Corner"),
- MonthNote("A quiet thought","A shadow is never quite the same colour as the object that casts it.","Cozy Corner"),
- MonthNote("A quiet thought","A picture is a place the eyes can return to.","Cozy Corner"),
- MonthNote("A quiet thought","A rainy evening has its own kind of light.","Cozy Corner"),
- MonthNote("A quiet thought","A collection of ordinary moments can become an extraordinary memory.","Cozy Corner"),
- MonthNote("A quiet thought","There is a particular beauty in things made slowly by hand.","Cozy Corner"),
- MonthNote("A quiet thought","A little music, a little movement, a little imagination: the ingredients of a day.","Cozy Corner"),
- MonthNote("A quiet thought","This picture holds time, not just colour.","Cozy Corner")
-)
-private fun monthNote(month:String):MonthNote{
- val m=YearMonth.parse(month)
- val index=Math.floorMod(m.year*12+m.monthValue-1,monthNotes.size)
- return monthNotes[index]
-}
-@Composable private fun CompletionNote(month:String){
- val note=remember(month){monthNote(month)}
- Column(Modifier.fillMaxWidth().pixelFrame(paperLight).padding(14.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(7.dp)){
- PixelText(note.heading,size=15,color=forest,bold=true,align=TextAlign.Center)
- Text(note.body,fontSize=14.sp,color=inkBrown,textAlign=TextAlign.Center,lineHeight=20.sp)
- PixelText(note.credit,size=10,color=frame,align=TextAlign.Center)
- }
+@Composable private fun CompletionNote(){
+ PixelText("Congratulations! You completed this month.",Modifier.fillMaxWidth().padding(vertical=6.dp),size=14,color=forest,bold=true,align=TextAlign.Center)
 }
 
 private data class Note(val id:String,val date:String,val body:String,val photo:String="")
@@ -515,8 +468,6 @@ private fun Store.saveNotes(notes:List<Note>){
  val total=(people.size*24).coerceAtLeast(1)
  val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
  val picture=remember(refresh,m){store.picture(m)}
- val noteVisible=fraction>=1f||remember(refresh,m){store.noteUnlocked(m)}
- LaunchedEffect(m,fraction){if(fraction>=1f)store.unlockNote(m)}
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
  Box(Modifier.widthIn(max=300.dp).fillMaxWidth().pixelFrame(frameLight).padding(7.dp)){MonthlyArt(picture,m,fraction,Modifier.fillMaxWidth())}
  Spacer(Modifier.height(8.dp))
@@ -526,7 +477,7 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  val actual=remember(refresh,m,people){people.sumOf{store.monthlySeconds(it,m)}}
  PixelText(timeText(actual)+" logged · "+(total/2)+" h goal",size=12)
- if(noteVisible){Spacer(Modifier.height(14.dp));CompletionNote(m)}
+ if(fraction>=1f){Spacer(Modifier.height(8.dp));CompletionNote()}
  }
  }
  @Composable fun taskSheet(m:String,people:List<String>){
@@ -608,7 +559,7 @@ private fun Store.saveNotes(notes:List<Note>){
  MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
  Spacer(Modifier.height(5.dp));PixelText(YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM")),size=12,bold=true)
  PixelText(String.format(Locale.US,"%.0f%%",fraction*100),size=11)
- if(fraction>=1f||remember(refresh,m){store.noteUnlocked(m)})PixelText("Note unlocked",size=10,color=forest)
+ if(fraction>=1f)PixelText("Completed!",size=10,color=forest,bold=true)
  }
  }
  }
