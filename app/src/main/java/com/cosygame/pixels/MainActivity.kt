@@ -1046,6 +1046,15 @@ private fun Store.saveNotes(notes:List<Note>){
  IconTile("book","Thoughts journal",{open(4)})
  IconTile("gear","Settings",{open(5)})
  }
+ val homeTime by produceState(initialValue=android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date()),resumed){
+ while(true){
+ value=android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date())
+ delay(1000L)
+ }
+ }
+ Box(Modifier.padding(top=8.dp).pixelFrame(frame).padding(horizontal=14.dp,vertical=9.dp),contentAlignment=Alignment.Center){
+ PixelText(homeTime,size=if(wide)30 else 27,color=paperLight,bold=true)
+ }
  if(session.running||session.elapsed>0&&session.elapsed<session.duration){
  Row(Modifier.padding(top=7.dp).pixelFrame(frame).clickable{open(1)}.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
  PixelIcon("clock",Modifier.size(23.dp));PixelText(session.hobby+" · "+clockText(session),size=14,color=paperLight,bold=true)
