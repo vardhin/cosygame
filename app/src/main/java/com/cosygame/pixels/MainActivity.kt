@@ -1024,13 +1024,15 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  }
  Spacer(Modifier.weight(1f))
- Box(Modifier.fillMaxWidth().padding(bottom=10.dp),contentAlignment=Alignment.CenterEnd){
- IconTile("apps","Apps",{appSearch="";open(6)},Modifier.size(52.dp))
+ BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom=4.dp)){
+ val gap=if(wide)22.dp else 10.dp
+ val tile=((maxWidth-gap*3)/4).coerceAtMost(if(wide)76.dp else 68.dp)
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(gap,Alignment.CenterHorizontally)){
+ IconTile("clock","Pomodoro",{open(1)},Modifier.size(tile))
+ IconTile("pixels","Pixel tracker",{open(2)},Modifier.size(tile))
+ IconTile("gallery","Gallery",{open(3)},Modifier.size(tile))
+ IconTile("apps","Apps",{appSearch="";open(6)},Modifier.size(tile))
  }
- Row(Modifier.fillMaxWidth().padding(bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(if(wide)22.dp else 16.dp,Alignment.CenterHorizontally)){
- IconTile("clock","Pomodoro",{open(1)},Modifier.size(if(wide)76.dp else 68.dp))
- IconTile("pixels","Pixel tracker",{open(2)},Modifier.size(if(wide)76.dp else 68.dp))
- IconTile("gallery","Gallery",{open(3)},Modifier.size(if(wide)76.dp else 68.dp))
  }
  }
  }else if(page==1){
