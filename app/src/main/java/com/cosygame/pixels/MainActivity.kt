@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.font.FontFamily
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -561,7 +562,7 @@ private fun gridDimensions(total:Int,ratio:Double):Pair<Int,Int>{
  }
  return best
 }
-@Composable private fun ImportedPainting(file:File,month:String,hobbyCount:Int,earned:Long,modifier:Modifier=Modifier){
+@Composable private fun ImportedPainting(file:File,month:String,hobbyCount:Int,earned:Long,modifier:Modifier=Modifier,fitSlot:Boolean=false){
  val total=hobbyCount.coerceAtLeast(1)*1440
  val source=remember(file.absolutePath){BitmapFactory.decodeFile(file.absolutePath)}
  if(source==null){PixelText("Artwork unavailable",size=12);return}
@@ -583,7 +584,7 @@ private fun gridDimensions(total:Int,ratio:Double):Pair<Int,Int>{
  for(i in 0 until revealed){val index=order[i];output[index]=pixels[index]}
  Bitmap.createBitmap(output,w,h,Bitmap.Config.ARGB_8888).asImageBitmap()
  }
- Image(painter=BitmapPainter(shown,filterQuality=FilterQuality.None),contentDescription="Monthly painting, "+revealed+" of "+total+" pixels revealed",modifier=modifier.aspectRatio(w.toFloat()/h),contentScale=ContentScale.Fit)
+ Image(painter=BitmapPainter(shown,filterQuality=FilterQuality.None),contentDescription="Monthly painting, "+revealed+" of "+total+" pixels revealed",modifier=(if(fitSlot)modifier else modifier.aspectRatio(w.toFloat()/h)).clipToBounds(),contentScale=ContentScale.Fit)
 }
 private data class LaunchItem(val label:String,val component:ComponentName,val icon:android.graphics.drawable.Drawable)
 private fun launchItems(ctx:Context):List<LaunchItem>{
@@ -919,10 +920,10 @@ private fun Store.saveNotes(notes:List<Note>){
  items((1..12).toList()){n->
  val m=YearMonth.of(month.year,n).toString();val people=remember(m,hobbies){store.roster(m,hobbies)}
  val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
- Column(Modifier.fillMaxWidth().pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
+ Column(Modifier.fillMaxWidth().clipToBounds().pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
  val imported=remember(artRevision,m){store.importedArt(m)}
- Box(Modifier.fillMaxWidth().aspectRatio(1f).background(parchment),contentAlignment=Alignment.Center){
- if(imported!=null)ImportedPainting(imported,m,people.size,remember(refresh,m,people){store.creditedSeconds(people,m)},Modifier.fillMaxSize())else if(m==monthKey()){Box(Modifier.fillMaxSize().background(forest))}else MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxSize())
+ Box(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds().background(parchment),contentAlignment=Alignment.Center){
+ if(imported!=null)ImportedPainting(imported,m,people.size,remember(refresh,m,people){store.creditedSeconds(people,m)},Modifier.matchParentSize(),fitSlot=true)else if(m==monthKey()){Box(Modifier.fillMaxSize().background(forest))}else MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxSize())
  }
  Spacer(Modifier.height(5.dp));PixelText(YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM")),size=12,bold=true)
  PixelText(String.format(Locale.US,"%.0f%%",fraction*100),size=11)
