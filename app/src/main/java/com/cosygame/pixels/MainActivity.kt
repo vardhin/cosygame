@@ -411,8 +411,10 @@ private fun importArtZip(ctx:Context,uri:Uri):Int{
  if(!dest.exists()){
  val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
  BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
- if(bounds.outWidth in 1..4096&&bounds.outHeight in 1..4096&&bounds.outWidth.toLong()*bounds.outHeight<=12000000L){
- val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+ if(bounds.outWidth in 1..16000&&bounds.outHeight in 1..16000&&bounds.outWidth.toLong()*bounds.outHeight<=120000000L){
+ var sample=1
+ while(maxOf(bounds.outWidth,bounds.outHeight)/sample>1600)sample*=2
+ val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
  if(bitmap!=null){
  val tmp=File(dir,id+".tmp")
  val ok=tmp.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
