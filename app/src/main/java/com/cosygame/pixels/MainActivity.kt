@@ -275,10 +275,18 @@ private class Store(val context:Context){
  fun roster(m:String,hobbies:List<String>):List<String>{
  val k="monthlyRoster|"+m
  val old=p.getString(k,null)?.split("|")?.filter{it.isNotBlank()}
- val logged=hobbies.filter{h->(0..3).any{seconds(h,it,m)>0}}
- val list=if(m==monthKey())hobbies else (old?:hobbies).union(logged).toList()
+ val prefix="time|"+m+"|"
+ val logged=p.all.keys.filter{it.startsWith(prefix)}.map{it.removePrefix(prefix).substringBeforeLast('|')}.filter{it.isNotBlank()}
+ val list=(old?.takeIf{it.isNotEmpty()}?:hobbies).union(logged).toList()
  if(old!=list)p.edit().putString(k,list.joinToString("|")).apply()
  return list
+ }
+ // Stable hobby keys preserve existing logs and timer credit. Names are month-local aliases.
+ fun hobbyName(m:String,h:String)=p.getString("hobbyName|"+m+"|"+h,h)?:h
+ fun renameHobby(m:String,h:String,name:String){p.edit().putString("hobbyName|"+m+"|"+h,name).apply()}
+ fun addMonthlyHobby(m:String,hobbies:List<String>,name:String){
+ val id="custom_"+UUID.randomUUID().toString()
+ p.edit().putString("monthlyRoster|"+m,(roster(m,hobbies)+id).joinToString("|")).putString("hobbyName|"+m+"|"+id,name).apply()
  }
  fun monthlySeconds(h:String,m:String)=(0..3).sumOf{seconds(h,it,m)}
  fun completed(hobbies:List<String>,m:String)=hobbies.sumOf{(monthlySeconds(it,m)/1800).coerceIn(0,24).toInt()}
@@ -612,7 +620,7 @@ private fun Store.saveNotes(notes:List<Note>){
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun Cozy(ctx:Context){
  val store=remember{Store(ctx)}
- var hobbies by remember{mutableStateOf(store.p.getString("hobbies","Guitar|Reading|Fitness|Sketching")!!.split("|").filter{it.isNotBlank()})}
+ val hobbies=remember{store.p.getString("hobbies","Guitar|Reading|Fitness|Sketching")!!.split("|").filter{it.isNotBlank()}.ifEmpty{listOf("Guitar","Reading","Fitness","Sketching")}}
  var page by rememberSaveable{mutableIntStateOf(0)}
  var monthString by rememberSaveable{mutableStateOf(monthKey())}
  val month=YearMonth.parse(monthString)
@@ -661,10 +669,14 @@ private fun Store.saveNotes(notes:List<Note>){
  }else ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
  }.onFailure{launcherError="Open Android Settings → Default apps → Home app."}
  }
- var selectedHobby by remember{mutableStateOf(store.session(hobbies.first()).hobby.let{if(it in hobbies)it else hobbies.first()})}
+ val currentMonth=monthKey()
+ val currentHobbies=remember(refresh,currentMonth){store.roster(currentMonth,hobbies)}
+ var selectedHobby by remember{mutableStateOf(store.session(currentHobbies.first()).hobby.let{if(it in currentHobbies)it else currentHobbies.first()})}
  var session by remember{mutableStateOf(store.session(selectedHobby))}
  var addDialog by remember{mutableStateOf(false)}
  var name by remember{mutableStateOf("")}
+ var hobbyEditMonth by rememberSaveable{mutableStateOf(monthKey())}
+ var hobbyEditId by rememberSaveable{mutableStateOf<String?>(null)}
  var themeDialog by remember{mutableStateOf(false)}
  var defaultThemeDialog by remember{mutableStateOf(false)}
  var artworkImportDialog by rememberSaveable{mutableStateOf(false)}
@@ -747,9 +759,9 @@ private fun Store.saveNotes(notes:List<Note>){
  while(true){val q=store.session(selectedHobby);if(q!=session){session=q;refresh++};delay(400)}
  }
  fun open(p:Int){editing=null;page=p}
- fun change(h:String,m:String){selectedHobby=h;store.configure(h,m);session=store.session(h);refresh++}
+ fun change(h:String,m:String){val available=store.roster(monthKey(),hobbies);val id=h.takeIf{it in available}?:available.first();selectedHobby=id;store.configure(id,m);session=store.session(id);refresh++}
  fun pause(){store.pause(ctx);session=store.session();refresh++}
- fun start(){if(!session.running){if(session.hobby!=selectedHobby)change(selectedHobby,session.mode);store.start(ctx);session=store.session();refresh++}}
+ fun start(){if(!session.running){val available=store.roster(monthKey(),hobbies);val id=selectedHobby.takeIf{it in available}?:available.first();if(session.hobby!=id||session.elapsed==0L||session.elapsed>=session.duration){if(session.hobby!=id)change(id,session.mode)};store.start(ctx);session=store.session();refresh++}}
  fun saveDraft(){
  val text=draft.trim()
  if(text.isNotEmpty()||draftPhoto.isNotEmpty()){
@@ -798,18 +810,19 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  @Composable fun taskSheet(m:String,people:List<String>){
  Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){PixelText("Hobbies",Modifier.weight(1f),size=17,bold=true);PixelButton("+ Hobby",{addDialog=true})}
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){PixelText("Hobbies",Modifier.weight(1f),size=17,bold=true);PixelButton("+ Hobby",{hobbyEditMonth=m;hobbyEditId=null;name="";addDialog=true})}
  PixelText("12 hours per hobby · anytime this month",size=12)
  people.forEach{h->
  val seconds=remember(refresh,m,h){store.monthlySeconds(h,m)}
  Column(Modifier.fillMaxWidth().pixelFrame(paperLight).padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
  Row(verticalAlignment=Alignment.CenterVertically){
- PixelText(h,Modifier.weight(1f),bold=true)
+ PixelText(store.hobbyName(m,h),Modifier.weight(1f),bold=true)
+ TextButton(onClick={hobbyEditMonth=m;hobbyEditId=h;name=store.hobbyName(m,h);addDialog=true}){PixelText("Edit",size=11)}
  PixelText(timeText(seconds)+" / 12 h",size=12)
  }
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
  HobbyProgress(seconds,Modifier.weight(1f))
- IconTile("plus","Log 30 minutes for "+h,{store.add(h,week(),m,1800);refresh++},Modifier.size(48.dp),enabled=m==monthKey())
+ IconTile("plus","Log 30 minutes for "+store.hobbyName(m,h),{store.add(h,week(),m,1800);refresh++},Modifier.size(48.dp),enabled=m==monthKey())
  }
  }
  }
@@ -836,7 +849,7 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  }
  if(session.mode!="Break"&&session.mode!="Long Break"){
- TimerKey("Activity: "+selectedHobby+"  ▾",{activityPicker=true},Modifier.fillMaxWidth(),enabled=!session.running)
+ TimerKey("Activity: "+store.hobbyName(if(session.elapsed>0&&session.elapsed<session.duration||session.running)store.p.getString("timerMonth",currentMonth)?:currentMonth else currentMonth,if(session.running||session.elapsed>0&&session.elapsed<session.duration)session.hobby else selectedHobby)+"  ▾",{activityPicker=true},Modifier.fillMaxWidth(),enabled=!session.running)
  }
  PixelClock(clockText(session),Modifier.fillMaxWidth(.92f).height(if(compact)60.dp else 104.dp))
  TimerKey(if(session.running)"PAUSE"else if(session.elapsed>0&&session.elapsed<session.duration)"RESUME"else "START",{if(session.running)pause()else start()},Modifier.fillMaxWidth(.66f),selected=true,large=true)
@@ -866,7 +879,7 @@ private fun Store.saveNotes(notes:List<Note>){
  containerColor=paperLight,
  title={PixelText("Choose activity",size=18,bold=true)},
  text={Column(Modifier.fillMaxWidth().heightIn(max=360.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
- hobbies.forEach{h->TimerKey(h,{if(!session.running&&selectedHobby!=h)change(h,session.mode);activityPicker=false},Modifier.fillMaxWidth(),selected=selectedHobby==h,enabled=!session.running)}
+ currentHobbies.forEach{h->TimerKey(store.hobbyName(currentMonth,h),{if(!session.running&&selectedHobby!=h)change(h,session.mode);activityPicker=false},Modifier.fillMaxWidth(),selected=selectedHobby==h,enabled=!session.running)}
  }},
  confirmButton={TextButton(onClick={activityPicker=false}){Text("Cancel")}}
  )
@@ -893,7 +906,7 @@ private fun Store.saveNotes(notes:List<Note>){
  },confirmButton={TextButton(onClick={timerSettings=false}){Text("Done")}})
  }
  @Composable fun tracker(wide:Boolean){
- val m=monthString;val people=remember(m,hobbies){store.roster(m,hobbies)}
+ val m=monthString;val people=remember(refresh,m,hobbies){store.roster(m,hobbies)}
  val started=remember(refresh,m,people){people.any{store.monthlySeconds(it,m)>0}}
  Column(Modifier.fillMaxSize()){
  header(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")))
@@ -918,7 +931,7 @@ private fun Store.saveNotes(notes:List<Note>){
  Spacer(Modifier.height(12.dp))
  LazyVerticalGrid(columns=GridCells.Adaptive(132.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
  items((1..12).toList()){n->
- val m=YearMonth.of(month.year,n).toString();val people=remember(m,hobbies){store.roster(m,hobbies)}
+ val m=YearMonth.of(month.year,n).toString();val people=remember(refresh,m,hobbies){store.roster(m,hobbies)}
  val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
  Column(Modifier.fillMaxWidth().clipToBounds().pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
  val imported=remember(artRevision,m){store.importedArt(m)}
@@ -1061,7 +1074,7 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  if(session.running||session.elapsed>0&&session.elapsed<session.duration){
  Row(Modifier.padding(top=7.dp).pixelFrame(frame).clickable{open(1)}.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
- PixelIcon("clock",Modifier.size(23.dp));PixelText(session.hobby+" · "+clockText(session),size=14,color=paperLight,bold=true)
+ PixelIcon("clock",Modifier.size(23.dp));PixelText(store.hobbyName(store.p.getString("timerMonth",currentMonth)?:currentMonth,session.hobby)+" · "+clockText(session),size=14,color=paperLight,bold=true)
  }
  }
  BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
@@ -1118,7 +1131,21 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  }
  }
- if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={PixelText("A new hobby",size=18,bold=true)},text={OutlinedTextField(value=name,onValueChange={name=it},singleLine=true,label={Text("Hobby name")})},confirmButton={TextButton(onClick={val n=name.trim().replace("|","");if(n.isNotEmpty()&&n !in hobbies){hobbies=hobbies+n;store.p.edit().putString("hobbies",hobbies.joinToString("|")).apply();refresh++};name="";addDialog=false}){Text("Add")}},dismissButton={TextButton(onClick={addDialog=false}){Text("Cancel")}})
+ if(addDialog){
+ val trimmed=name.trim()
+ val existing=store.roster(hobbyEditMonth,hobbies)
+ val valid=trimmed.isNotBlank()&&trimmed.length<=60&&!trimmed.contains('|')&&existing.none{it!=hobbyEditId&&store.hobbyName(hobbyEditMonth,it).equals(trimmed,true)}
+ AlertDialog(onDismissRequest={addDialog=false},title={PixelText(if(hobbyEditId==null)"A new hobby"else "Rename hobby",size=18,bold=true)},text={
+ Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+ PixelText(YearMonth.parse(hobbyEditMonth).format(DateTimeFormatter.ofPattern("MMMM yyyy")),size=12)
+ OutlinedTextField(value=name,onValueChange={name=it},singleLine=true,label={Text("Hobby name")},isError=trimmed.isNotEmpty()&&!valid)
+ }
+ },confirmButton={TextButton(enabled=valid,onClick={
+ val id=hobbyEditId
+ if(id==null)store.addMonthlyHobby(hobbyEditMonth,hobbies,trimmed)else store.renameHobby(hobbyEditMonth,id,trimmed)
+ refresh++;name="";hobbyEditId=null;addDialog=false
+ }){Text(if(hobbyEditId==null)"Add"else "Save")}},dismissButton={TextButton(onClick={addDialog=false}){Text("Cancel")}})
+ }
  if(themeDialog||defaultThemeDialog)AlertDialog(onDismissRequest={themeDialog=false;defaultThemeDialog=false},title={PixelText("Artwork theme",size=18,bold=true)},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState())){artworkThemes.forEach{t->Row(Modifier.fillMaxWidth().clickable{if(defaultThemeDialog)store.p.edit().putString("defaultTheme",t).apply()else store.setTheme(monthString,t);refresh++;artRevision++;themeDialog=false;defaultThemeDialog=false}.padding(12.dp)){PixelText(t,size=14)}}}},confirmButton={TextButton(onClick={themeDialog=false;defaultThemeDialog=false}){Text("Close")}})
  if(snapDialog)AlertDialog(onDismissRequest={snapDialog=false},title={PixelText("A little snap",size=18,bold=true)},text={
  Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -1176,7 +1203,7 @@ class TimerService:Service(){
  val q=st.session()
  val pi=PendingIntent.getActivity(this,0,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
  val pause=PendingIntent.getService(this,5,Intent(this,TimerService::class.java).setAction("pause"),PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
- val b=Notification.Builder(this,"timer").setSmallIcon(R.drawable.icon).setContentTitle(q.hobby+" · "+q.mode).setContentText("Your quiet time").setContentIntent(pi).setOngoing(true).addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,R.drawable.icon),"Pause",pause).build()).setUsesChronometer(true)
+ val b=Notification.Builder(this,"timer").setSmallIcon(R.drawable.icon).setContentTitle(st.hobbyName(st.p.getString("timerMonth",monthKey())?:monthKey(),q.hobby)+" · "+q.mode).setContentText("Your quiet time").setContentIntent(pi).setOngoing(true).addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,R.drawable.icon),"Pause",pause).build()).setUsesChronometer(true)
  if(q.mode=="Free")b.setWhen(System.currentTimeMillis()-q.elapsed*1000)else b.setWhen(System.currentTimeMillis()+(q.duration-q.elapsed)*1000).setChronometerCountDown(true)
  return b.build()
  }
