@@ -1052,9 +1052,7 @@ private fun Store.saveNotes(notes:List<Note>){
  delay(1000L)
  }
  }
- Box(Modifier.padding(top=8.dp).pixelFrame(frame).padding(horizontal=14.dp,vertical=9.dp),contentAlignment=Alignment.Center){
- PixelText(homeTime,size=if(wide)30 else 27,color=paperLight,bold=true)
- }
+ PixelText(homeTime,Modifier.padding(top=10.dp),size=if(wide)52 else 44,color=parchment,bold=true)
  if(session.running||session.elapsed>0&&session.elapsed<session.duration){
  Row(Modifier.padding(top=7.dp).pixelFrame(frame).clickable{open(1)}.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
  PixelIcon("clock",Modifier.size(23.dp));PixelText(session.hobby+" · "+clockText(session),size=14,color=paperLight,bold=true)
