@@ -457,7 +457,7 @@ private val timerDigits=mapOf(
 @Composable private fun Scene(ctx:Context,land:Boolean,revision:Int,modifier:Modifier=Modifier){
  val id=if(land)R.drawable.cozy_landscape else R.drawable.cozy_portrait
  val bitmap=remember(land,revision){
- val file=File(ctx.filesDir,if(land)"landscape.img" else "portrait.img")
+ val file=File(ctx.filesDir,"portrait.img").let{if(it.exists()||!land)it else File(ctx.filesDir,"landscape.img")}
  val custom=if(file.exists())BitmapFactory.decodeFile(file.absolutePath)else null
  (custom?:BitmapFactory.decodeResource(ctx.resources,id))?.asImageBitmap()
  }
@@ -660,7 +660,7 @@ private fun Store.saveNotes(notes:List<Note>){
  var name by remember{mutableStateOf("")}
  var themeDialog by remember{mutableStateOf(false)}
  var defaultThemeDialog by remember{mutableStateOf(false)}
- var pickerLand by rememberSaveable{mutableStateOf(false)}
+ var artworkImportDialog by rememberSaveable{mutableStateOf(false)}
  var notes by remember{mutableStateOf(store.notes())}
  var editing by rememberSaveable{mutableStateOf<String?>(null)}
  var draft by rememberSaveable{mutableStateOf("")}
@@ -730,7 +730,7 @@ private fun Store.saveNotes(notes:List<Note>){
  val bitmap=ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it)}?:error("Could not read image")
  val max=1600f/maxOf(bitmap.width,bitmap.height)
  val resized=if(max<1)android.graphics.Bitmap.createScaledBitmap(bitmap,(bitmap.width*max).toInt().coerceAtLeast(1),(bitmap.height*max).toInt().coerceAtLeast(1),false)else bitmap
- File(ctx.filesDir,if(pickerLand)"landscape.img"else "portrait.img").outputStream().use{resized.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
+ File(ctx.filesDir,"portrait.img").outputStream().use{resized.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it)}
  sceneRevision++
  }.onFailure{replaceError="Could not load that image."}
  }
@@ -879,6 +879,9 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  }
  Row(verticalAlignment=Alignment.CenterVertically){PixelText("Rain sound",Modifier.weight(1f),size=12);Switch(checked=rain,onCheckedChange={rain=it;store.p.edit().putBoolean("rain",it).apply()})}
+ PixelText("Rain volume",size=12)
+ Slider(value=rainVolume,onValueChange={rainVolume=it;store.p.edit().putFloat("rainVolume",it).apply()},enabled=rain)
+ Row(verticalAlignment=Alignment.CenterVertically){PixelText("Completion notifications",Modifier.weight(1f),size=12);Switch(checked=notify,onCheckedChange={notify=it;store.p.edit().putBoolean("notify",it).apply();if(it&&Build.VERSION.SDK_INT>=33)permission.launch(Manifest.permission.POST_NOTIFICATIONS)})}
  }
  },confirmButton={TextButton(onClick={timerSettings=false}){Text("Done")}})
  }
@@ -961,36 +964,26 @@ private fun Store.saveNotes(notes:List<Note>){
  Column(Modifier.fillMaxSize()){
  header("Settings")
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)){
- PixelText("Your corner",size=18,bold=true)
+ PixelButton("Import artwork",{artworkImportDialog=true},Modifier.fillMaxWidth())
+ PixelButton("Change background",{replaceError="";picker.launch("image/*")},Modifier.fillMaxWidth())
+ if(replaceError.isNotEmpty())PixelText(replaceError,size=12)
+ PixelButton("Default launcher",{chooseHome()},Modifier.fillMaxWidth())
+ if(launcherError.isNotEmpty())PixelText(launcherError,size=12)
+ PixelButton("Themes: "+store.defaultTheme(),{defaultThemeDialog=true},Modifier.fillMaxWidth())
+ }
+ }
+ if(artworkImportDialog)AlertDialog(onDismissRequest={artworkImportDialog=false},containerColor=paperLight,title={PixelText("Import artwork",size=18,bold=true)},text={
+ Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
  PixelText("Import as",size=13,bold=true)
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
- artworkThemes.forEach{t->FilterChip(selected=importCategory==t,onClick={importCategory=t},enabled=!importing,label={PixelText(t,size=13)})}
+ artworkThemes.forEach{t->FilterChip(selected=importCategory==t,onClick={importCategory=t},enabled=!importing,label={PixelText(t,size=12)})}
  }
- PixelButton("Import artwork folder",{artFolderPicker.launch(null)},Modifier.fillMaxWidth(),enabled=!importing)
- PixelButton("Import artwork images",{artImagePicker.launch(arrayOf("image/*"))},Modifier.fillMaxWidth(),enabled=!importing)
+ PixelButton("Choose folder",{artFolderPicker.launch(null)},Modifier.fillMaxWidth(),enabled=!importing)
+ PixelButton("Choose images",{artImagePicker.launch(arrayOf("image/*"))},Modifier.fillMaxWidth(),enabled=!importing)
  PixelText("$paintingCount paintings · "+(libraryCount-paintingCount)+" landscapes",size=12)
  if(importStatus.isNotEmpty())PixelText(importStatus,size=12)
- PixelButton(if(homeApp)"Change default home app"else "Use as home launcher",{chooseHome()},Modifier.fillMaxWidth())
- if(launcherError.isNotEmpty())PixelText(launcherError,size=12)
- PixelButton("Replace portrait art",{pickerLand=false;picker.launch("image/*")},Modifier.fillMaxWidth())
- PixelButton("Replace landscape art",{pickerLand=true;picker.launch("image/*")},Modifier.fillMaxWidth())
- PixelButton("Restore default art",{File(ctx.filesDir,"portrait.img").delete();File(ctx.filesDir,"landscape.img").delete();sceneRevision++},Modifier.fillMaxWidth())
- PixelButton("Art theme: "+store.defaultTheme(),{defaultThemeDialog=true},Modifier.fillMaxWidth())
- if(replaceError.isNotEmpty())PixelText(replaceError,size=12)
- HorizontalDivider(color=frameLight)
- PixelText("Focus & rest",size=18,bold=true)
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
- PixelText("Focus",Modifier.weight(1f));PixelButton("−",{focusMins=(focusMins-5).coerceAtLeast(5);store.p.edit().putInt("focusMinutes",focusMins).apply();if(!session.running&&session.mode=="Focus")change(selectedHobby,"Focus")});PixelText("$focusMins m",size=13);PixelButton("+",{focusMins=(focusMins+5).coerceAtMost(120);store.p.edit().putInt("focusMinutes",focusMins).apply();if(!session.running&&session.mode=="Focus")change(selectedHobby,"Focus")})
  }
- Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
- PixelText("Break",Modifier.weight(1f));PixelButton("−",{breakMins=(breakMins-1).coerceAtLeast(1);store.p.edit().putInt("breakMinutes",breakMins).apply();if(!session.running&&session.mode=="Break")change(selectedHobby,"Break")});PixelText("$breakMins m",size=13);PixelButton("+",{breakMins=(breakMins+1).coerceAtMost(30);store.p.edit().putInt("breakMinutes",breakMins).apply();if(!session.running&&session.mode=="Break")change(selectedHobby,"Break")})
- }
- Row(verticalAlignment=Alignment.CenterVertically){PixelText("Completion notifications",Modifier.weight(1f),size=13);Switch(checked=notify,onCheckedChange={notify=it;store.p.edit().putBoolean("notify",it).apply();if(it&&Build.VERSION.SDK_INT>=33)permission.launch(Manifest.permission.POST_NOTIFICATIONS)})}
- Row(verticalAlignment=Alignment.CenterVertically){PixelText("Rain during sessions",Modifier.weight(1f),size=13);Switch(checked=rain,onCheckedChange={rain=it;store.p.edit().putBoolean("rain",it).apply()})}
- PixelText("Rain volume",size=12);Slider(value=rainVolume,onValueChange={rainVolume=it;store.p.edit().putFloat("rainVolume",it).apply()},enabled=rain)
- HorizontalDivider(color=frameLight);PixelText("Your journal and hobby logs stay on this device.",size=12)
- }
- }
+ },confirmButton={TextButton(onClick={artworkImportDialog=false}){Text("Close")}})
  }
  @Composable fun appDrawer(){
  Column(Modifier.fillMaxSize()){
