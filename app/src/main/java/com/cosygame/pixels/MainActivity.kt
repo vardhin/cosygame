@@ -183,8 +183,9 @@ private class Store(val context:Context){
  if(old!=list)p.edit().putString(k,list.joinToString("|")).apply()
  return list
  }
- fun counts(h:String,m:String)=(0..3).map{(seconds(h,it,m)/1800).coerceIn(0,6).toInt()}
- fun completed(hobbies:List<String>,m:String)=hobbies.sumOf{counts(it,m).sum()}
+ fun monthlySeconds(h:String,m:String)=(0..3).sumOf{seconds(h,it,m)}
+ fun completed(hobbies:List<String>,m:String)=hobbies.sumOf{(monthlySeconds(it,m)/1800).coerceIn(0,24).toInt()}
+ fun monthlyProgress(hobbies:List<String>,m:String)=hobbies.sumOf{monthlySeconds(it,m).coerceIn(0,43200)}.toFloat()/(hobbies.size.coerceAtLeast(1)*43200f)
  fun picture(m:String):String{
  val k="monthlyArt|"+m
  val old=p.getInt(k,-1)
@@ -308,15 +309,10 @@ private val iconPaths=mapOf(
  if(bitmap!=null)Image(painter=BitmapPainter(bitmap,filterQuality=FilterQuality.None),contentDescription=null,contentScale=ContentScale.Crop,modifier=modifier)
  else Box(modifier.background(forest))
 }
-@Composable private fun CheckGrid(count:Int,modifier:Modifier=Modifier){
- Canvas(modifier.aspectRatio(1.5f).semantics{contentDescription="$count of six half-hour checks"}){
- val d=minOf(size.width/3,size.height/2)
- for(i in 0..5){
- val x=(i%3)*d;val y=(i/3)*d
- drawRect(frameLight,Offset(x+1,y+1),Size((d-2).coerceAtLeast(0f),(d-2).coerceAtLeast(0f)))
- drawRect(if(i<count)forest else paperLight,Offset(x+3,y+3),Size((d-6).coerceAtLeast(0f),(d-6).coerceAtLeast(0f)))
- if(i<count)for((u,v) in listOf(2 to 5,3 to 6,4 to 7,5 to 6,6 to 5,7 to 4,8 to 3))drawRect(paperLight,Offset(x+u*d/10,y+v*d/10),Size(d/8,d/8))
- }
+@Composable private fun HobbyProgress(seconds:Long,modifier:Modifier=Modifier){
+ val fraction=(seconds/43200f).coerceIn(0f,1f)
+ Box(modifier.height(23.dp).pixelFrame(paperLight).semantics{progressBarRangeInfo=ProgressBarRangeInfo(fraction,0f..1f)}.padding(5.dp)){
+ Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(forest))
  }
 }
 @Composable private fun MonthlyArt(pattern:String,month:String,fraction:Float,modifier:Modifier=Modifier){
@@ -465,7 +461,7 @@ private fun Store.saveNotes(notes:List<Note>){
  @Composable fun monthArt(m:String,people:List<String>){
  val done=remember(refresh,m,people){store.completed(people,m)}
  val total=(people.size*24).coerceAtLeast(1)
- val fraction=done.toFloat()/total
+ val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
  val picture=remember(refresh,m){store.picture(m)}
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
  Box(Modifier.widthIn(max=300.dp).fillMaxWidth().pixelFrame(frameLight).padding(7.dp)){MonthlyArt(picture,m,fraction,Modifier.fillMaxWidth())}
@@ -474,23 +470,24 @@ private fun Store.saveNotes(notes:List<Note>){
  Box(Modifier.fillMaxWidth().height(15.dp).pixelFrame(paperLight).padding(5.dp)){
  Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f,1f)).background(forest))
  }
- PixelText("$done / $total checks · "+String.format(Locale.US,"%.1f h",done/2.0),size=12)
+ val actual=remember(refresh,m,people){people.sumOf{store.monthlySeconds(it,m)}}
+ PixelText(timeText(actual)+" logged · "+(total/2)+" h goal",size=12)
  }
  }
  @Composable fun taskSheet(m:String,people:List<String>){
- Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+ Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){PixelText("Hobbies",Modifier.weight(1f),size=17,bold=true);PixelButton("+ Hobby",{addDialog=true})}
- PixelText("30 min / check · 3 h / week",size=12)
+ PixelText("12 hours per hobby · anytime this month",size=12)
  people.forEach{h->
- val counts=remember(refresh,m,h){store.counts(h,m)}
- Column(Modifier.fillMaxWidth().pixelFrame(paperLight).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
- Row(verticalAlignment=Alignment.CenterVertically){PixelText(h,Modifier.weight(1f),bold=true);PixelText(String.format(Locale.US,"%.1f / 12 h",counts.sum()/2.0),size=12)}
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
- counts.forEachIndexed{w,n->Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally){PixelText("W"+(w+1),size=10);CheckGrid(n,Modifier.fillMaxWidth())}}
+ val seconds=remember(refresh,m,h){store.monthlySeconds(h,m)}
+ Column(Modifier.fillMaxWidth().pixelFrame(paperLight).padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
+ Row(verticalAlignment=Alignment.CenterVertically){
+ PixelText(h,Modifier.weight(1f),bold=true)
+ PixelText(timeText(seconds)+" / 12 h",size=12)
  }
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically){
- TextButton(enabled=!session.running,onClick={change(h,session.mode);open(1)}){PixelText("Timer",size=12,color=forest,bold=true)}
- TextButton(enabled=m==monthKey(),onClick={store.add(h,week(),m,1800);refresh++}){PixelText("+ 30 min",size=12,color=forest,bold=true)}
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+ HobbyProgress(seconds,Modifier.weight(1f))
+ IconTile("plus","Log 30 minutes for "+h,{store.add(h,week(),m,1800);refresh++},Modifier.size(48.dp),enabled=m==monthKey())
  }
  }
  }
@@ -526,12 +523,12 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  @Composable fun tracker(wide:Boolean){
  val m=monthString;val people=remember(m,hobbies){store.roster(m,hobbies)}
- val done=remember(refresh,m,people){store.completed(people,m)}
+ val started=remember(refresh,m,people){people.any{store.monthlySeconds(it,m)>0}}
  Column(Modifier.fillMaxSize()){
  header(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")))
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
  PixelButton("‹",{monthString=month.minusMonths(1).toString()})
- PixelButton("Theme",{themeDialog=true},enabled=done==0)
+ PixelButton("Theme",{themeDialog=true},enabled=!started)
  PixelButton("›",{monthString=month.plusMonths(1).toString()})
  }
  Spacer(Modifier.height(12.dp))
@@ -551,7 +548,7 @@ private fun Store.saveNotes(notes:List<Note>){
  LazyVerticalGrid(columns=GridCells.Adaptive(132.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
  items((1..12).toList()){n->
  val m=YearMonth.of(month.year,n).toString();val people=remember(m,hobbies){store.roster(m,hobbies)}
- val fraction=remember(refresh,m,people){store.completed(people,m).toFloat()/(people.size*24).coerceAtLeast(1)}
+ val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
  Column(Modifier.pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
  MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
  Spacer(Modifier.height(5.dp));PixelText(YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM")),size=12,bold=true)
