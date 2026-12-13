@@ -559,7 +559,6 @@ private fun Store.saveNotes(notes:List<Note>){
  MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
  Spacer(Modifier.height(5.dp));PixelText(YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM")),size=12,bold=true)
  PixelText(String.format(Locale.US,"%.0f%%",fraction*100),size=11)
- if(fraction>=1f)PixelText("Completed!",size=10,color=forest,bold=true)
  }
  }
  }
