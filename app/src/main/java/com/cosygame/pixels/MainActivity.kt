@@ -306,13 +306,14 @@ private class Store(val context:Context){
 
 private data class Session(val hobby:String,val mode:String,val elapsed:Long,val duration:Long,val running:Boolean)
 private fun Store.session(fallback:String="Reading"):Session{
- val mode=p.getString("timerMode","Pixel")!!
+ val mode=p.getString("timerMode","Focus")!!
  val duration=p.getLong("timerDuration",durationFor(mode))
  return Session(p.getString("timerHobby",fallback)!!,mode,p.getLong("timerElapsed",0),duration,p.getBoolean("timerRunning",false))
 }
 private fun Store.durationFor(mode:String)=when(mode){
  "Focus"->p.getInt("focusMinutes",25)*60L
  "Break"->p.getInt("breakMinutes",5)*60L
+ "Long Break"->p.getInt("longBreakMinutes",15)*60L
  "Free"->Long.MAX_VALUE
  else->1800L
 }
@@ -328,7 +329,7 @@ private fun syncTimer(st:Store):Boolean{
  val elapsed=(st.p.getLong("timerBase",0)+(now-anchor)/1000).coerceAtMost(q.duration)
  val credit=st.p.getLong("timerCredited",0)
  val edit=st.p.edit().putLong("timerElapsed",elapsed).putLong("timerCredited",elapsed)
- if(q.mode!="Break"&&elapsed>credit){
+ if(q.mode!="Break"&&q.mode!="Long Break"&&elapsed>credit){
  val key=st.key(q.hobby,st.p.getInt("timerWeek",week()),st.p.getString("timerMonth",monthKey())!!)
  edit.putLong(key,st.p.getLong(key,0)+elapsed-credit)
  }
@@ -404,6 +405,54 @@ private val iconPaths=mapOf(
 @Composable private fun PixelButton(label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
  Box(modifier.heightIn(min=48.dp).pixelFrame(if(enabled)parchment else Color(0xFFC6B393)).clickable(enabled=enabled,role=Role.Button,onClick=onClick).padding(horizontal=15.dp,vertical=12.dp),contentAlignment=Alignment.Center){PixelText(label,bold=true,size=13)}
 }
+private val timerPink=Color(0xFFFFCDCE)
+private val timerRed=Color(0xFFFF5B60)
+private val timerBlack=Color(0xFF151313)
+private val timerWhite=Color(0xFFFFFEFC)
+private fun Modifier.timerFrame(fill:Color=timerWhite)=this.padding(end=5.dp,bottom=5.dp).drawBehind{
+ val shadow=5.dp.toPx();val stroke=2.5.dp.toPx()
+ drawRect(timerBlack,Offset(shadow,shadow),size)
+ drawRect(timerBlack)
+ drawRect(fill,Offset(stroke,stroke),Size((size.width-stroke*2).coerceAtLeast(0f),(size.height-stroke*2).coerceAtLeast(0f)))
+}
+private val timerDigits=mapOf(
+ '0' to listOf("01110","11011","11011","11011","11011","11011","01110"),
+ '1' to listOf("00100","01100","00100","00100","00100","00100","01110"),
+ '2' to listOf("01110","11011","00011","00110","01100","11000","11111"),
+ '3' to listOf("11110","00011","00011","01110","00011","00011","11110"),
+ '4' to listOf("00110","01110","11010","11010","11111","00010","00010"),
+ '5' to listOf("11111","11000","11000","11110","00011","00011","11110"),
+ '6' to listOf("01110","11000","11000","11110","11011","11011","01110"),
+ '7' to listOf("11111","00011","00110","00110","01100","01100","01100"),
+ '8' to listOf("01110","11011","11011","01110","11011","11011","01110"),
+ '9' to listOf("01110","11011","11011","01111","00011","00011","01110"),
+ ':' to listOf("00000","00000","00110","00110","00000","00110","00110")
+)
+@Composable private fun PixelClock(value:String,modifier:Modifier=Modifier){
+ Canvas(modifier.semantics{contentDescription=value}){
+ val units=value.length*6-1
+ if(units>0){
+ val p=kotlin.math.floor(minOf(size.width/units,size.height/7f)).coerceAtLeast(1f)
+ val left=(size.width-units*p)/2;val top=(size.height-7*p)/2
+ value.forEachIndexed{i,c->timerDigits[c]?.forEachIndexed{y,line->line.forEachIndexed{x,bit->if(bit=='1')drawRect(timerBlack,Offset(left+(i*6+x)*p,top+y*p),Size(p,p))}}}
+ }
+ }
+}
+@Composable private fun TimerKey(label:String,action:()->Unit,modifier:Modifier=Modifier,selected:Boolean=false,enabled:Boolean=true,large:Boolean=false){
+ val fill=if(!enabled)Color(0xFFE8E3E3)else if(selected)timerRed else timerWhite
+ Box(modifier.heightIn(min=if(large)62.dp else 48.dp).timerFrame(fill).clickable(enabled=enabled,role=Role.Button,onClick=action).padding(horizontal=5.dp,vertical=9.dp),contentAlignment=Alignment.Center){
+ PixelText(label,size=if(large)24 else 11,bold=true,align=TextAlign.Center,color=if(selected&&enabled)timerWhite else timerBlack)
+ }
+}
+@Composable private fun TimerIconKey(name:String,label:String,action:()->Unit){
+ Box(Modifier.size(56.dp).timerFrame().clickable(role=Role.Button,onClick=action).semantics{contentDescription=label}.padding(12.dp),contentAlignment=Alignment.Center){
+ if(name=="expand"||name=="collapse")Canvas(Modifier.fillMaxSize()){
+ val w=size.width;val h=size.height;val l=w*.30f;val t=(w*.12f).coerceAtLeast(2f)
+ for(x in listOf(0f,w-t))for(y in listOf(0f,h-t)){drawRect(timerBlack,Offset(if(x==0f)0f else w-l,y),Size(l,t));drawRect(timerBlack,Offset(x,if(y==0f)0f else h-l),Size(t,l))}
+ }else PixelIcon(name,Modifier.fillMaxSize(),timerBlack)
+ }
+}
+
 @Composable private fun Scene(ctx:Context,land:Boolean,revision:Int,modifier:Modifier=Modifier){
  val id=if(land)R.drawable.cozy_landscape else R.drawable.cozy_portrait
  val bitmap=remember(land,revision){
@@ -669,6 +718,9 @@ private fun Store.saveNotes(notes:List<Note>){
  var rainVolume by remember{mutableFloatStateOf(store.p.getFloat("rainVolume",.35f))}
  var focusMins by remember{mutableIntStateOf(store.p.getInt("focusMinutes",25))}
  var breakMins by remember{mutableIntStateOf(store.p.getInt("breakMinutes",5))}
+ var longBreakMins by remember{mutableIntStateOf(store.p.getInt("longBreakMinutes",15))}
+ var timerExpanded by rememberSaveable{mutableStateOf(false)}
+ var timerSettings by remember{mutableStateOf(false)}
  var replaceError by remember{mutableStateOf("")}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
  if(uri!=null){
@@ -701,7 +753,7 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  editing=null;draft="";draftPhoto="";photoError=""
  }
- BackHandler(page!=0||homeApp){if(editing!=null){saveDraft()}else if(page==6)open(5)else if(page!=0)open(0)}
+ BackHandler(page!=0||homeApp){if(editing!=null){saveDraft()}else if(page==1&&timerExpanded)timerExpanded=false else if(page==6)open(5)else if(page!=0)open(0)}
  @Composable fun header(title:String,extra:(@Composable ()->Unit)?=null){
  Row(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
  IconTile("back",if(page==6)"Back to settings"else "Back to cozy corner",{if(editing!=null)saveDraft()else if(page==6)open(5)else open(0)},Modifier.size(48.dp))
@@ -755,32 +807,73 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  }
  @Composable fun timer(){
- Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
- Box(Modifier.size(218.dp).pixelFrame(frameLight).padding(10.dp),contentAlignment=Alignment.Center){
- Canvas(Modifier.fillMaxSize()){
- val d=size.width/24;val cx=12;val cy=12
- for(y in 0..23)for(x in 0..23){val r=(x-cx)*(x-cx)+(y-cy)*(y-cy)
- if(r<=132)drawRect(if(r>104)frame else if(r>88)frameLight else paperLight,Offset(x*d,y*d),Size(d+.2f,d+.2f))}
- for(i in 0..11){val a=i*Math.PI/6;val x=(12+kotlin.math.sin(a)*8).toInt();val y=(12-kotlin.math.cos(a)*8).toInt();drawRect(frame,Offset(x*d,y*d),Size(d,d))}
+ BoxWithConstraints(Modifier.fillMaxSize().background(timerPink).drawBehind{
+ val step=9.dp.toPx();val dot=1.dp.toPx()
+ var x=step/2;while(x<size.width){var y=step/2;while(y<size.height){drawRect(Color(0x14AF6266),Offset(x,y),Size(dot,dot));y+=step};x+=step}
+ }.windowInsetsPadding(WindowInsets.safeDrawing)){
+ val compact=maxHeight<470.dp
+ val panelWidth=if(compact)520.dp else 440.dp
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=if(compact)10.dp else 18.dp,vertical=if(compact)6.dp else 14.dp),horizontalAlignment=Alignment.CenterHorizontally){
+ if(!timerExpanded)Row(Modifier.widthIn(max=panelWidth).fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+ TimerIconKey("back","Back to cozy corner",{open(0)})
+ PixelText("Pomodoro",Modifier.weight(1f),size=15,bold=true,color=timerBlack,align=TextAlign.Center)
+ Spacer(Modifier.width(56.dp))
  }
- Column(horizontalAlignment=Alignment.CenterHorizontally){
- PixelText(clockText(session),size=if(session.mode=="Free"&&session.elapsed>=3600)25 else 34,bold=true)
- PixelText(session.mode,size=13)
+ Spacer(Modifier.weight(1f,fill=true))
+ Column(Modifier.widthIn(max=panelWidth).fillMaxWidth().timerFrame().padding(horizontal=if(compact)12.dp else 15.dp,vertical=if(compact)12.dp else 22.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(if(compact)8.dp else 18.dp)){
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+ listOf("Focus" to "Pomodoro","Break" to "Short Break","Long Break" to "Long Break").forEach{(mode,label)->
+ TimerKey(label,{if(session.mode!=mode)change(selectedHobby,mode)},Modifier.weight(1f),selected=session.mode==mode,enabled=!session.running||session.mode==mode)
  }
  }
- Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
- listOf("Pixel","Focus","Free","Break").forEach{m->FilterChip(selected=session.mode==m,onClick={change(selectedHobby,m)},enabled=!session.running,label={PixelText(m,size=12)})}
+ PixelClock(clockText(session),Modifier.fillMaxWidth(.92f).height(if(compact)60.dp else 104.dp))
+ TimerKey(if(session.running)"PAUSE"else if(session.elapsed>0&&session.elapsed<session.duration)"RESUME"else "START",{if(session.running)pause()else start()},Modifier.fillMaxWidth(.66f),selected=true,large=true)
+ Row(horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
+ TimerIconKey("reset","Reset timer",{pause();change(selectedHobby,session.mode)})
+ TimerIconKey("gear","Timer settings",{timerSettings=true})
+ TimerIconKey(if(timerExpanded)"collapse"else "expand",if(timerExpanded)"Exit expanded timer"else "Expand timer",{timerExpanded=!timerExpanded})
  }
- PixelText("Hobby",size=12,bold=true)
- Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
- hobbies.forEach{h->FilterChip(selected=selectedHobby==h,onClick={change(h,session.mode)},enabled=!session.running,label={PixelText(h,size=12)})}
  }
- Row(horizontalArrangement=Arrangement.spacedBy(18.dp),verticalAlignment=Alignment.CenterVertically){
- IconTile("reset","Reset timer",{pause();change(selectedHobby,session.mode)})
- IconTile(if(session.running)"pause"else "play",if(session.running)"Pause"else "Start",{if(session.running)pause()else start()},Modifier.size(70.dp))
+ Spacer(Modifier.height(14.dp))
+ val fraction=if(session.mode=="Free")0f else (1f-session.elapsed.toDouble().div(session.duration.coerceAtLeast(1L)).toFloat()).coerceIn(0f,1f)
+ Box(Modifier.widthIn(max=panelWidth).fillMaxWidth().height(25.dp).timerFrame().padding(3.dp).semantics{progressBarRangeInfo=ProgressBarRangeInfo(fraction,0f..1f)}){
+ Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(timerRed))
  }
- PixelText(if(session.mode=="Break")"Take a little break."else "Time spent on hobbies reveals more art.",size=12,align=TextAlign.Center)
+ if(!timerExpanded){
+ Spacer(Modifier.height(16.dp))
+ Row(Modifier.widthIn(max=panelWidth).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ TimerKey("30 min Pixel",{if(session.mode!="Pixel")change(selectedHobby,"Pixel")},Modifier.weight(1f),selected=session.mode=="Pixel",enabled=!session.running||session.mode=="Pixel")
+ TimerKey("Free timer",{if(session.mode!="Free")change(selectedHobby,"Free")},Modifier.weight(1f),selected=session.mode=="Free",enabled=!session.running||session.mode=="Free")
  }
+ if(session.mode!="Break"&&session.mode!="Long Break"){
+ Spacer(Modifier.height(10.dp))
+ PixelText("Hobby",size=12,bold=true,color=timerBlack)
+ Row(Modifier.widthIn(max=panelWidth).horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+ hobbies.forEach{h->TimerKey(h,{if(selectedHobby!=h)change(h,session.mode)},selected=selectedHobby==h,enabled=!session.running||selectedHobby==h)}
+ }
+ }
+ }
+ Spacer(Modifier.weight(1f,fill=true))
+ }
+ }
+ if(timerSettings)AlertDialog(onDismissRequest={timerSettings=false},title={PixelText("Timer settings",size=18,bold=true)},text={
+ Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+ listOf(Triple("Pomodoro","Focus",focusMins),Triple("Short break","Break",breakMins),Triple("Long break","Long Break",longBreakMins)).forEach{(label,mode,value)->
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+ PixelText(label,Modifier.weight(1f),size=12)
+ fun adjust(delta:Int){
+ val n=(value+delta).coerceIn(1,if(mode=="Focus")120 else 60)
+ when(mode){"Focus"->{focusMins=n;store.p.edit().putInt("focusMinutes",n).apply()};"Break"->{breakMins=n;store.p.edit().putInt("breakMinutes",n).apply()};else->{longBreakMins=n;store.p.edit().putInt("longBreakMinutes",n).apply()}}
+ if(!session.running&&session.elapsed==0L&&session.mode==mode)change(selectedHobby,mode)
+ }
+ PixelButton("−",{adjust(-1)},enabled=!session.running)
+ PixelText(value.toString()+"m",size=12)
+ PixelButton("+",{adjust(1)},enabled=!session.running)
+ }
+ }
+ Row(verticalAlignment=Alignment.CenterVertically){PixelText("Rain sound",Modifier.weight(1f),size=12);Switch(checked=rain,onCheckedChange={rain=it;store.p.edit().putBoolean("rain",it).apply()})}
+ }
+ },confirmButton={TextButton(onClick={timerSettings=false}){Text("Done")}})
  }
  @Composable fun tracker(wide:Boolean){
  val m=monthString;val people=remember(m,hobbies){store.roster(m,hobbies)}
@@ -939,11 +1032,12 @@ private fun Store.saveNotes(notes:List<Note>){
  IconTile("gallery","Gallery",{open(3)},Modifier.size(if(wide)76.dp else 68.dp))
  }
  }
+ }else if(page==1){
+ timer()
  }else{
  Box(Modifier.fillMaxSize().background(Color(0x99261F19)).windowInsetsPadding(WindowInsets.safeDrawing).padding(if(wide)18.dp else 8.dp),contentAlignment=Alignment.Center){
  Column(Modifier.widthIn(max=if(wide&&page==2)1100.dp else if(wide)680.dp else 600.dp).fillMaxSize().pixelFrame(parchment).padding(if(wide)20.dp else 12.dp)){
  when(page){
- 1->{header("Pomodoro");timer()}
  2->tracker(wide)
  3->gallery()
  4->journal()
