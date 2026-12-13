@@ -950,6 +950,7 @@ private fun Store.saveNotes(notes:List<Note>){
  PixelText("Little moments",Modifier.weight(1f),size=15,bold=true)
  IconTile("camera","New photo thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto="";photoError="";snapDialog=true},Modifier.size(48.dp))
  }
+ PixelButton("Write a thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto="";photoError=""},Modifier.fillMaxWidth())
  if(notes.isEmpty()){PixelText("No thoughts yet.",size=14)}
  notes.forEach{n->
  Column(Modifier.fillMaxWidth().pixelFrame(paperLight).clickable{editing=n.id;draft=n.body;draftPhoto=n.photo;photoError=""}.padding(13.dp)){
