@@ -4,13 +4,13 @@ import android.Manifest
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.provider.Settings
+import android.provider.DocumentsContract
+import java.security.MessageDigest
 import android.app.role.RoleManager
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import java.util.zip.ZipInputStream
-import java.io.ByteArrayOutputStream
 import kotlin.math.abs
 import kotlin.math.ln
 import android.net.Uri
@@ -366,66 +366,58 @@ private val iconPaths=mapOf(
 }
 
 
-private val selectedScenes=setOf("largetown","smallcity","road","hillyvillage","powerlines","street","steamtrain","rollingfields","autumntrees","sunnyranch","vintagetrain","beachshore","townwithchurch","citywithchurch","clouds")
-private fun importArtZip(ctx:Context,uri:Uri):Int{
- val dir=File(ctx.filesDir,"private_art").apply{mkdirs()}
- val credits=File(dir,"credits").apply{mkdirs()}
- var count=0
- var entries=0
- var total=0L
- val input=ctx.contentResolver.openInputStream(uri)?:error("Cannot open ZIP")
- ZipInputStream(input.buffered()).use{zip->
- while(true){
- val e=zip.nextEntry?:break
- if(++entries>5000)error("Too many ZIP entries")
- val path=e.name.replace('\\','/').trimStart('/')
- val lower=path.lowercase(Locale.ROOT)
- val name=path.substringAfterLast('/')
- val base=name.substringBeforeLast('.').trim().lowercase(Locale.ROOT)
- val museum=lower.startsWith("museum_paintings/")
- val pd=lower.startsWith("sample/")
- val id=when{
- e.isDirectory->null
- museum&&lower.matches(Regex("museum_paintings/sprites/canvas/128px/[a-z0-9_]+\\.png"))->if(base=="hokusai_great_wave")"great_wave"else "museum_"+base
- pd&&lower.matches(Regex("sample/128/[a-z0-9-]+\\.png"))->if(base=="the-great-wave-off-kanagawa-hokusai")"great_wave"else "pd_"+base
- !lower.contains('/')&&lower.endsWith(".png")&&base in selectedScenes->"zanin_"+base
- else->null
- }
- val credit=if(!e.isDirectory&&(museum||pd)&&name.uppercase(Locale.ROOT) in setOf("CREDITS.TXT","LICENSE.TXT"))File(credits,(if(museum)"museum_"else "pd_")+name.uppercase(Locale.ROOT))else null
+private data class ArtImportResult(val added:Int=0,val duplicates:Int=0,val skipped:Int=0)
+private fun artworkDigest(file:File):String{
+ val md=MessageDigest.getInstance("SHA-256")
+ file.inputStream().buffered().use{input->
  val buffer=ByteArray(8192)
- val output=if(id!=null||credit!=null)ByteArrayOutputStream()else null
- var entryBytes=0L
- while(true){
- val n=zip.read(buffer)
- if(n<0)break
- entryBytes+=n;total+=n
- if(total>200L*1024*1024||entryBytes>20L*1024*1024)error("ZIP too large")
- output?.write(buffer,0,n)
+ while(true){val n=input.read(buffer);if(n<0)break;md.update(buffer,0,n)}
  }
- val bytes=output?.toByteArray()
- if(credit!=null&&bytes!=null)credit.writeBytes(bytes)
- if(id!=null&&bytes!=null){
- val dest=File(dir,id+".png")
- if(!dest.exists()){
+ return md.digest().joinToString(""){ "%02x".format(it.toInt() and 255) }
+}
+private fun folderArtworkUris(ctx:Context,tree:Uri):List<Uri>{
+ // Only direct children of the chosen folder: avoid importing alternate resolutions.
+ val parent=DocumentsContract.getTreeDocumentId(tree)
+ val children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,parent)
+ val projection=arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE)
+ val result=mutableListOf<Uri>()
+ ctx.contentResolver.query(children,projection,null,null,null)?.use{cursor->
+ while(cursor.moveToNext()){
+ val id=cursor.getString(0)
+ val name=cursor.getString(1).orEmpty().lowercase(Locale.ROOT)
+ val mime=cursor.getString(2).orEmpty()
+ if(mime!=DocumentsContract.Document.MIME_TYPE_DIR&&(mime.startsWith("image/")||name.substringAfterLast('.') in setOf("png","jpg","jpeg","webp","bmp","gif"))){
+ result.add(DocumentsContract.buildDocumentUriUsingTree(tree,id))
+ if(result.size>=2000)break
+ }
+ }
+ }
+ return result
+}
+private fun importArtworkImages(ctx:Context,uris:List<Uri>):ArtImportResult{
+ val dir=File(ctx.filesDir,"private_art").apply{mkdirs()}
+ val known=dir.listFiles()?.filter{it.isFile&&it.extension=="png"}?.mapNotNull{runCatching{artworkDigest(it)}.getOrNull()}?.toMutableSet()?:mutableSetOf<String>()
+ var added=0;var duplicates=0;var skipped=0
+ for(uri in uris.distinct().take(2000)){
+ val tmp=File(dir,"import-"+UUID.randomUUID().toString()+".tmp")
+ try{
  val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
- BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
- if(bounds.outWidth in 1..16000&&bounds.outHeight in 1..16000&&bounds.outWidth.toLong()*bounds.outHeight<=120000000L){
+ ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,bounds)}
+ if(bounds.outWidth !in 1..16000||bounds.outHeight !in 1..16000||bounds.outWidth.toLong()*bounds.outHeight>120000000L){skipped++;continue}
  var sample=1
  while(maxOf(bounds.outWidth,bounds.outHeight)/sample>1600)sample*=2
- val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size,BitmapFactory.Options().apply{inSampleSize=sample})
- if(bitmap!=null){
- val tmp=File(dir,id+".tmp")
- val ok=tmp.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
- bitmap.recycle()
- if(ok&&tmp.renameTo(dest))count++ else tmp.delete()
+ val bitmap=ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply{inSampleSize=sample})}
+ if(bitmap==null){skipped++;continue}
+ val ok=try{tmp.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}}finally{bitmap.recycle()}
+ if(!ok){skipped++;continue}
+ val hash=artworkDigest(tmp)
+ if(hash in known){duplicates++;continue}
+ val destination=File(dir,"image_"+hash+".png")
+ if(tmp.renameTo(destination)){known.add(hash);added++}else skipped++
+ }catch(e:Exception){skipped++}
+ finally{tmp.delete()}
  }
- }
- }
- }
- zip.closeEntry()
- }
- }
- return count
+ return ArtImportResult(added,duplicates,skipped)
 }
 private fun gridDimensions(total:Int,ratio:Double):Pair<Int,Int>{
  var best=1 to total;var error=Double.MAX_VALUE
@@ -497,18 +489,22 @@ private fun Store.saveNotes(notes:List<Note>){
  var importStatus by remember{mutableStateOf("")}
  val scope=rememberCoroutineScope()
  val libraryCount=remember(artRevision){File(ctx.filesDir,"private_art").listFiles()?.count{it.isFile&&it.extension=="png"}?:0}
- val artPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
- if(uris.isNotEmpty()&&!importing){
+ fun importImages(tree:Uri?,images:List<Uri>){
+ if(importing)return
  importing=true;importStatus="Importing artwork…"
  scope.launch{
- val results=withContext(Dispatchers.IO){uris.map{uri->runCatching{importArtZip(ctx,uri)}}}
+ val result=withContext(Dispatchers.IO){runCatching{
+ val selected=if(tree!=null)folderArtworkUris(ctx,tree)else images
+ importArtworkImages(ctx,selected)
+ }}
  artRevision++;refresh++;importing=false
- val added=results.sumOf{it.getOrDefault(0)}
- val failures=results.count{it.isFailure}
- importStatus=if(failures==0) "Imported "+added+" new artworks." else "Imported "+added+" artworks; "+failures+" ZIP(s) could not be fully read."
+ importStatus=result.fold(
+ onSuccess={r->if(r.added==0&&r.duplicates==0&&r.skipped==0)"No images in this folder. Choose the folder containing the pictures." else "Imported "+r.added+" · "+r.duplicates+" duplicates · "+r.skipped+" skipped"},
+ onFailure={"Could not read the selected artwork."})
  }
  }
- }
+ val artFolderPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){tree->if(tree!=null)importImages(tree,emptyList())}
+ val artImagePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->if(uris.isNotEmpty())importImages(null,uris)}
  val activity=ctx as MainActivity
  val homeRequest=activity.homeRequests
  val resumed=activity.resumeRequests
@@ -779,7 +775,8 @@ private fun Store.saveNotes(notes:List<Note>){
  PixelButton("Apps",{appSearch="";open(6)},Modifier.fillMaxWidth())
  HorizontalDivider(color=frameLight)
  PixelText("Your corner",size=18,bold=true)
- PixelButton("Import artwork ZIPs",{artPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},Modifier.fillMaxWidth(),enabled=!importing)
+ PixelButton("Import artwork folder",{artFolderPicker.launch(null)},Modifier.fillMaxWidth(),enabled=!importing)
+ PixelButton("Import artwork images",{artImagePicker.launch(arrayOf("image/*"))},Modifier.fillMaxWidth(),enabled=!importing)
  PixelText("$libraryCount private artworks",size=12)
  if(importStatus.isNotEmpty())PixelText(importStatus,size=12)
  PixelButton(if(homeApp)"Change default home app"else "Use as home launcher",{chooseHome()},Modifier.fillMaxWidth())
