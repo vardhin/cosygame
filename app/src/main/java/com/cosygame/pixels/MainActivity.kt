@@ -988,21 +988,46 @@ private fun Store.saveNotes(notes:List<Note>){
  },confirmButton={TextButton(onClick={artworkImportDialog=false}){Text("Close")}})
  }
  @Composable fun appDrawer(){
- Column(Modifier.fillMaxSize()){
- header("Apps")
- OutlinedTextField(value=appSearch,onValueChange={appSearch=it},singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={Text("Search apps")})
- Spacer(Modifier.height(12.dp))
- if(launcherError.isNotEmpty())PixelText(launcherError,size=12)
- LazyVerticalGrid(columns=GridCells.Adaptive(88.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
- items(appList.filter{it.label.contains(appSearch,true)},key={it.component.flattenToString()}){app->
- Column(Modifier.fillMaxWidth().clickable(role=Role.Button){
- runCatching{ctx.startActivity(Intent.makeMainActivity(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));appSearch="";open(0)}.onFailure{launcherError="Could not open "+app.label}
+ val launchPrefs=remember{ctx.getSharedPreferences("app_launch_counts",Context.MODE_PRIVATE)}
+ val topApps=remember(appList){
+ appList.groupBy{it.component.packageName}.values.map{it.first()}.sortedWith(
+ compareByDescending<LaunchItem>{launchPrefs.getLong("count|"+it.component.packageName,0L)}
+ .thenByDescending{launchPrefs.getLong("last|"+it.component.packageName,0L)}
+ .thenBy{it.label.lowercase(Locale.ROOT)}
+ ).take(3)
+ }
+ @Composable fun appTile(app:LaunchItem,modifier:Modifier=Modifier){
+ Column(modifier.clickable(role=Role.Button){
+ runCatching{
+ ctx.startActivity(Intent.makeMainActivity(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+ val key="count|"+app.component.packageName
+ launchPrefs.edit().putLong(key,launchPrefs.getLong(key,0L)+1L).putLong("last|"+app.component.packageName,System.currentTimeMillis()).apply()
+ launcherError="";appSearch="";open(0)
+ }.onFailure{launcherError="Could not open "+app.label}
  }.padding(5.dp),horizontalAlignment=Alignment.CenterHorizontally){
  val icon=remember(app.component){runCatching{app.icon.toBitmap(72,72).asImageBitmap()}.getOrNull()}
  if(icon!=null)Image(bitmap=icon,contentDescription=null,modifier=Modifier.size(48.dp))
  PixelText(app.label,size=11,align=TextAlign.Center)
  }
  }
+ Column(Modifier.fillMaxSize()){
+ header("Apps")
+ OutlinedTextField(value=appSearch,onValueChange={appSearch=it},singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={Text("Search apps")})
+ Spacer(Modifier.height(12.dp))
+ if(launcherError.isNotEmpty())PixelText(launcherError,size=12)
+ LazyVerticalGrid(columns=GridCells.Adaptive(88.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ if(appSearch.isBlank()&&topApps.isNotEmpty()){
+ item(span={GridItemSpan(maxLineSpan)}){
+ Column(Modifier.fillMaxWidth().pixelFrame(paperLight).padding(10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+ PixelText("Most used",size=13,bold=true)
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ topApps.forEach{app->appTile(app,Modifier.weight(1f))}
+ }
+ }
+ }
+ item(span={GridItemSpan(maxLineSpan)}){PixelText("All apps",size=13,bold=true)}
+ }
+ items(appList.filter{it.label.contains(appSearch,true)},key={it.component.flattenToString()}){app->appTile(app,Modifier.fillMaxWidth())}
  }
  }
  }
