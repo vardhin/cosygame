@@ -377,7 +377,7 @@ private fun Modifier.pixelFrame(fill:Color=parchment,edge:Color=frame)=drawBehin
 }
 // SVG paths from Pixelarticons by Gerrit Halfmann, MIT (see bundled license).
 private val iconPaths=mapOf(
- "apps" to listOf("M3 3h4v4H3zM10 3h4v4h-4zM17 3h4v4h-4zM3 10h4v4H3zM10 10h4v4h-4zM17 10h4v4h-4zM3 17h4v4H3zM10 17h4v4h-4zM17 17h4v4h-4z"),
+ "apps" to listOf("M2 2h20v20H2zm2 2v4h4V4zm6 0v4h4V4zm6 0v4h4V4zm4 6h-4v4h4zm0 6h-4v4h4zm-6 4v-4h-4v4zm-6 0v-4H4v4zm-4-6h4v-4H4zm6-4v4h4v-4z"),
  "clock" to listOf("M8 5h8v2H8zm0 14h8v2H8zM6 7h2v2H6zm0 10h2v2H6zM16 7h2v2h-2zm0 10h2v2h-2zM4 9h2v8H4zm14 0h2v8h-2zM4 2h2v2H4zm0 17h2v2H4zm14 0h2v2h-2zm0-17h2v2h-2zM2 4h2v2H2zm18 0h2v2h-2zm-9 5h2v4h-2zm2 4h2v2h-2z"),
  "pixels" to listOf("M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zM4 8h16v2H4zm0 6h16v2H4z","M8 4h2v16H8zm6 0h2v16h-2z"),
  "gallery" to listOf("M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zm-4 8h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm-8 0h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2z","M20 16h2v2h-2zM8 16h2v2H8zm-2 2h2v2H6zM8 6h2v2H8zM6 8h2v2H6zm2 2h2v2H8zm2-2h2v2h-2z"),
@@ -401,7 +401,7 @@ private val iconPaths=mapOf(
  }
 }
 @Composable private fun IconTile(icon:String,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
- Box(modifier.size(58.dp).pixelFrame(if(enabled)parchment else Color(0xFFC6B393)).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription=label}.padding(11.dp),contentAlignment=Alignment.Center){PixelIcon(icon,Modifier.fillMaxSize())}
+ Box(modifier.size(58.dp).pixelFrame(if(!enabled)Color(0xFFC6B393)else if(icon=="apps")inkBrown else parchment).clickable(enabled=enabled,role=Role.Button,onClick=onClick).semantics{contentDescription=label}.padding(11.dp),contentAlignment=Alignment.Center){PixelIcon(icon,Modifier.fillMaxSize(),if(icon=="apps"&&enabled)parchment else inkBrown)}
 }
 @Composable private fun PixelButton(label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
  Box(modifier.heightIn(min=48.dp).pixelFrame(if(enabled)parchment else Color(0xFFC6B393)).clickable(enabled=enabled,role=Role.Button,onClick=onClick).padding(horizontal=15.dp,vertical=12.dp),contentAlignment=Alignment.Center){PixelText(label,bold=true,size=13)}
