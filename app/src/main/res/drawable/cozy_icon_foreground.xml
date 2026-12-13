@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Original pixel-art framed landscape. -->
+    <path android:fillColor="#39291F" android:pathData="M32,28H76V32H80V76H76V80H32V76H28V32H32Z"/>
+    <path android:fillColor="#B98553" android:pathData="M32,32H76V76H32Z"/>
+    <path android:fillColor="#F0D9AC" android:pathData="M36,36H72V72H36Z"/>
+    <path android:fillColor="#E0E8CC" android:pathData="M40,40H68V68H40Z"/>
+    <path android:fillColor="#D7A35D" android:pathData="M44,44H52V52H44Z"/>
+    <path android:fillColor="#8FA88A" android:pathData="M40,60H44V56H48V52H52V56H56V60H60V52H64V48H68V68H40Z"/>
+    <path android:fillColor="#52684F" android:pathData="M40,64H48V60H56V64H60V60H68V68H40Z"/>
+    <path android:fillColor="#FBEACB" android:pathData="M60,40H68V44H60Z"/>
+    <path android:fillColor="#52684F" android:pathData="M64,40H68V44H64Z"/>
+</vector>
