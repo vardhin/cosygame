@@ -2,6 +2,19 @@ package com.cosygame.pixels
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.provider.Settings
+import android.app.role.RoleManager
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import java.util.zip.ZipInputStream
+import java.io.ByteArrayOutputStream
+import kotlin.math.abs
+import kotlin.math.ln
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.compose.ui.graphics.drawscope.scale
@@ -157,6 +170,10 @@ private val frameLight=Color(0xFFB98553)
 private val forest=Color(0xFF52684F)
 private val inkBrown=Color(0xFF39291F)
 class MainActivity:ComponentActivity(){
+ var homeRequests by mutableIntStateOf(0)
+ var resumeRequests by mutableIntStateOf(0)
+ override fun onNewIntent(intent:Intent){super.onNewIntent(intent);setIntent(intent);if(intent.hasCategory(Intent.CATEGORY_HOME))homeRequests++}
+ override fun onResume(){super.onResume();resumeRequests++}
  override fun onCreate(savedInstanceState:Bundle?){
  super.onCreate(savedInstanceState);enableEdgeToEdge()
  val st=Store(this)
@@ -185,7 +202,22 @@ private class Store(val context:Context){
  }
  fun monthlySeconds(h:String,m:String)=(0..3).sumOf{seconds(h,it,m)}
  fun completed(hobbies:List<String>,m:String)=hobbies.sumOf{(monthlySeconds(it,m)/1800).coerceIn(0,24).toInt()}
- fun monthlyProgress(hobbies:List<String>,m:String)=hobbies.sumOf{monthlySeconds(it,m).coerceIn(0,43200)}.toFloat()/(hobbies.size.coerceAtLeast(1)*43200f)
+ fun creditedSeconds(hobbies:List<String>,m:String)=hobbies.sumOf{monthlySeconds(it,m).coerceIn(0,43200)}
+ fun monthlyProgress(hobbies:List<String>,m:String)=creditedSeconds(hobbies,m).toFloat()/(hobbies.size.coerceAtLeast(1)*43200f)
+ fun importedArt(m:String):File?{
+ val dir=File(context.filesDir,"private_art")
+ val key="importedArt|"+m
+ p.getString(key,null)?.let{old->File(dir,old).takeIf{it.isFile}?.let{return it}}
+ // Earlier months keep their original artwork. Future months are not assigned prematurely.
+ if(m!=monthKey())return null
+ val pool=dir.listFiles()?.filter{it.isFile&&it.extension=="png"}?.sortedBy{it.name}.orEmpty()
+ if(pool.isEmpty())return null
+ val used=p.all.filterKeys{it.startsWith("importedArt|")}.values.toSet()
+ val choices=pool.filter{it.name !in used}.ifEmpty{pool.filter{it.name!=p.getString("importedArt|"+YearMonth.parse(m).minusMonths(1).toString(),null)}.ifEmpty{pool}}
+ val chosen=choices[Random(m.hashCode() xor p.getInt("artSeed",0)).nextInt(choices.size)]
+ p.edit().putString(key,chosen.name).apply()
+ return chosen
+ }
  fun picture(m:String):String{
  val k="monthlyArt|"+m
  val old=p.getInt(k,-1)
@@ -335,6 +367,112 @@ private val iconPaths=mapOf(
  }
 }
 
+
+private val selectedScenes=setOf("largetown","smallcity","road","hillyvillage","powerlines","street","steamtrain","rollingfields","autumntrees","sunnyranch","vintagetrain","beachshore","townwithchurch","citywithchurch","clouds")
+private fun importArtZip(ctx:Context,uri:Uri):Int{
+ val dir=File(ctx.filesDir,"private_art").apply{mkdirs()}
+ val credits=File(dir,"credits").apply{mkdirs()}
+ var count=0
+ var entries=0
+ var total=0L
+ val input=ctx.contentResolver.openInputStream(uri)?:error("Cannot open ZIP")
+ ZipInputStream(input.buffered()).use{zip->
+ while(true){
+ val e=zip.nextEntry?:break
+ if(++entries>5000)error("Too many ZIP entries")
+ val path=e.name.replace('\\','/').trimStart('/')
+ val lower=path.lowercase(Locale.ROOT)
+ val name=path.substringAfterLast('/')
+ val base=name.substringBeforeLast('.').trim().lowercase(Locale.ROOT)
+ val museum=lower.startsWith("museum_paintings/")
+ val pd=lower.startsWith("sample/")
+ val id=when{
+ e.isDirectory->null
+ museum&&lower.matches(Regex("museum_paintings/sprites/canvas/128px/[a-z0-9_]+\\.png"))->if(base=="hokusai_great_wave")"great_wave"else "museum_"+base
+ pd&&lower.matches(Regex("sample/128/[a-z0-9-]+\\.png"))->if(base=="the-great-wave-off-kanagawa-hokusai")"great_wave"else "pd_"+base
+ !lower.contains('/')&&lower.endsWith(".png")&&base in selectedScenes->"zanin_"+base
+ else->null
+ }
+ val credit=if(!e.isDirectory&&(museum||pd)&&name.uppercase(Locale.ROOT) in setOf("CREDITS.TXT","LICENSE.TXT"))File(credits,(if(museum)"museum_"else "pd_")+name.uppercase(Locale.ROOT))else null
+ val buffer=ByteArray(8192)
+ val output=if(id!=null||credit!=null)ByteArrayOutputStream()else null
+ var entryBytes=0L
+ while(true){
+ val n=zip.read(buffer)
+ if(n<0)break
+ entryBytes+=n;total+=n
+ if(total>200L*1024*1024||entryBytes>20L*1024*1024)error("ZIP too large")
+ output?.write(buffer,0,n)
+ }
+ val bytes=output?.toByteArray()
+ if(credit!=null&&bytes!=null)credit.writeBytes(bytes)
+ if(id!=null&&bytes!=null){
+ val dest=File(dir,id+".png")
+ if(!dest.exists()){
+ val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+ BitmapFactory.decodeByteArray(bytes,0,bytes.size,bounds)
+ if(bounds.outWidth in 1..4096&&bounds.outHeight in 1..4096&&bounds.outWidth.toLong()*bounds.outHeight<=12000000L){
+ val bitmap=BitmapFactory.decodeByteArray(bytes,0,bytes.size)
+ if(bitmap!=null){
+ val tmp=File(dir,id+".tmp")
+ val ok=tmp.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+ bitmap.recycle()
+ if(ok&&tmp.renameTo(dest))count++ else tmp.delete()
+ }
+ }
+ }
+ }
+ zip.closeEntry()
+ }
+ }
+ return count
+}
+private fun gridDimensions(total:Int,ratio:Double):Pair<Int,Int>{
+ var best=1 to total;var error=Double.MAX_VALUE
+ for(h in 1..total){if(total%h!=0)continue
+ val w=total/h
+ val d=abs(ln((w.toDouble()/h)/ratio))
+ if(d<error){best=w to h;error=d}
+ }
+ return best
+}
+@Composable private fun ImportedPainting(file:File,month:String,hobbyCount:Int,earned:Long,modifier:Modifier=Modifier){
+ val total=hobbyCount.coerceAtLeast(1)*1440
+ val source=remember(file.absolutePath){BitmapFactory.decodeFile(file.absolutePath)}
+ if(source==null){PixelText("Artwork unavailable",size=12);return}
+ val dims=remember(file.absolutePath,total){gridDimensions(total,source.width.toDouble()/source.height)}
+ val w=dims.first;val h=dims.second
+ val pixels=remember(file.absolutePath,w,h){
+ val canvas=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+ val c=android.graphics.Canvas(canvas)
+ c.drawColor(0xFFF0D9AC.toInt())
+ val scale=minOf(w.toDouble()/source.width,h.toDouble()/source.height)
+ val dw=(source.width*scale).toFloat();val dh=(source.height*scale).toFloat()
+ c.drawBitmap(source,null,android.graphics.RectF((w-dw)/2,(h-dh)/2,(w+dw)/2,(h+dh)/2),android.graphics.Paint().apply{isFilterBitmap=false;isAntiAlias=false})
+ IntArray(total).also{canvas.getPixels(it,0,w,0,0,w,h);canvas.recycle()}
+ }
+ val order=remember(month,file.name,total){(0 until total).shuffled(Random(month.hashCode() xor file.name.hashCode())).toIntArray()}
+ val revealed=(earned/30L).coerceIn(0L,total.toLong()).toInt()
+ val shown=remember(file.absolutePath,total,revealed,month){
+ val output=IntArray(total){0xFF7DA387.toInt()}
+ for(i in 0 until revealed){val index=order[i];output[index]=pixels[index]}
+ Bitmap.createBitmap(output,w,h,Bitmap.Config.ARGB_8888).asImageBitmap()
+ }
+ Image(painter=BitmapPainter(shown,filterQuality=FilterQuality.None),contentDescription="Monthly painting, "+revealed+" of "+total+" pixels revealed",modifier=modifier.aspectRatio(w.toFloat()/h),contentScale=ContentScale.Fit)
+}
+private data class LaunchItem(val label:String,val component:ComponentName,val icon:android.graphics.drawable.Drawable)
+private fun launchItems(ctx:Context):List<LaunchItem>{
+ val pm=ctx.packageManager
+ return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
+ .filter{it.activityInfo.packageName!=ctx.packageName}
+ .mapNotNull{r->runCatching{LaunchItem(r.loadLabel(pm).toString(),ComponentName(r.activityInfo.packageName,r.activityInfo.name),r.loadIcon(pm))}.getOrNull()}
+ .distinctBy{it.component}.sortedBy{it.label.lowercase(Locale.ROOT)}
+}
+private fun isHomeApp(ctx:Context):Boolean{
+ if(Build.VERSION.SDK_INT>=29)return ctx.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME)==true
+ return ctx.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName==ctx.packageName
+}
+
 private data class Note(val id:String,val date:String,val body:String,val photo:String="")
 private fun Store.notes():List<Note>{
  val arr=runCatching{JSONArray(p.getString("thoughts","[]"))}.getOrElse{JSONArray()}
@@ -354,6 +492,41 @@ private fun Store.saveNotes(notes:List<Note>){
  val month=YearMonth.parse(monthString)
  var refresh by remember{mutableIntStateOf(0)}
  var sceneRevision by remember{mutableIntStateOf(0)}
+ var artRevision by remember{mutableIntStateOf(0)}
+ var importing by remember{mutableStateOf(false)}
+ var importStatus by remember{mutableStateOf("")}
+ val scope=rememberCoroutineScope()
+ val libraryCount=remember(artRevision){File(ctx.filesDir,"private_art").listFiles()?.count{it.isFile&&it.extension=="png"}?:0}
+ val artPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()){uris->
+ if(uris.isNotEmpty()&&!importing){
+ importing=true;importStatus="Importing artwork…"
+ scope.launch{
+ val results=withContext(Dispatchers.IO){uris.map{uri->runCatching{importArtZip(ctx,uri)}}}
+ artRevision++;refresh++;importing=false
+ val added=results.sumOf{it.getOrDefault(0)}
+ val failures=results.count{it.isFailure}
+ importStatus=if(failures==0) "Imported "+added+" new artworks." else "Imported "+added+" artworks; "+failures+" ZIP(s) could not be fully read."
+ }
+ }
+ }
+ val activity=ctx as MainActivity
+ val homeRequest=activity.homeRequests
+ val resumed=activity.resumeRequests
+ val homeApp=remember(resumed){isHomeApp(ctx)}
+ val homeRole=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){}
+ var appSearch by rememberSaveable{mutableStateOf("")}
+ var launcherError by remember{mutableStateOf("")}
+ val appList=remember(page,resumed){if(page==6)launchItems(ctx)else emptyList()}
+ LaunchedEffect(homeRequest){if(homeRequest>0){page=0;appSearch=""}}
+ fun chooseHome(){
+ runCatching{
+ if(Build.VERSION.SDK_INT>=29){
+ val rm=ctx.getSystemService(RoleManager::class.java)
+ if(rm!=null&&rm.isRoleAvailable(RoleManager.ROLE_HOME)&&!rm.isRoleHeld(RoleManager.ROLE_HOME))homeRole.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME))
+ else ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+ }else ctx.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+ }.onFailure{launcherError="Open Android Settings → Default apps → Home app."}
+ }
  var selectedHobby by remember{mutableStateOf(store.session(hobbies.first()).hobby.let{if(it in hobbies)it else hobbies.first()})}
  var session by remember{mutableStateOf(store.session(selectedHobby))}
  var addDialog by remember{mutableStateOf(false)}
@@ -451,7 +624,7 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  editing=null;draft="";draftPhoto="";photoError=""
  }
- BackHandler(page!=0){if(editing!=null){saveDraft()}else open(0)}
+ BackHandler(page!=0||homeApp){if(editing!=null){saveDraft()}else if(page!=0)open(0)}
  @Composable fun header(title:String,extra:(@Composable ()->Unit)?=null){
  Row(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
  IconTile("back","Back to cozy corner",{if(editing!=null)saveDraft()else open(0)},Modifier.size(48.dp))
@@ -463,9 +636,11 @@ private fun Store.saveNotes(notes:List<Note>){
  val done=remember(refresh,m,people){store.completed(people,m)}
  val total=(people.size*24).coerceAtLeast(1)
  val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
+ val imported=remember(artRevision,m){store.importedArt(m)}
  val picture=remember(refresh,m){store.picture(m)}
+ val earned=remember(refresh,m,people){store.creditedSeconds(people,m)}
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
- Box(Modifier.widthIn(max=300.dp).fillMaxWidth().pixelFrame(frameLight).padding(7.dp)){MonthlyArt(picture,m,fraction,Modifier.fillMaxWidth())}
+ Box(Modifier.widthIn(max=360.dp).fillMaxWidth().pixelFrame(frameLight).padding(7.dp)){if(imported!=null)ImportedPainting(imported,m,people.size,earned,Modifier.fillMaxWidth())else MonthlyArt(picture,m,fraction,Modifier.fillMaxWidth())}
  Spacer(Modifier.height(8.dp))
  PixelText(if(fraction>=1f)"100%" else String.format(Locale.US,"%.1f%%",fraction*100),size=22,bold=true)
  Box(Modifier.fillMaxWidth().height(15.dp).pixelFrame(paperLight).padding(5.dp)){
@@ -519,7 +694,7 @@ private fun Store.saveNotes(notes:List<Note>){
  IconTile("reset","Reset timer",{pause();change(selectedHobby,session.mode)})
  IconTile(if(session.running)"pause"else "play",if(session.running)"Pause"else "Start",{if(session.running)pause()else start()},Modifier.size(70.dp))
  }
- PixelText(if(session.mode=="Break")"Take a little break."else "Every 30 minutes reveals more art.",size=12,align=TextAlign.Center)
+ PixelText(if(session.mode=="Break")"Take a little break."else "Time spent on hobbies reveals more art.",size=12,align=TextAlign.Center)
  }
  }
  @Composable fun tracker(wide:Boolean){
@@ -529,7 +704,7 @@ private fun Store.saveNotes(notes:List<Note>){
  header(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")))
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
  PixelButton("‹",{monthString=month.minusMonths(1).toString()})
- PixelButton("Theme",{themeDialog=true},enabled=!started)
+ PixelButton("Theme",{themeDialog=true},enabled=!started&&libraryCount==0)
  PixelButton("›",{monthString=month.plusMonths(1).toString()})
  }
  Spacer(Modifier.height(12.dp))
@@ -551,7 +726,8 @@ private fun Store.saveNotes(notes:List<Note>){
  val m=YearMonth.of(month.year,n).toString();val people=remember(m,hobbies){store.roster(m,hobbies)}
  val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
  Column(Modifier.pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
- MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
+ val imported=remember(artRevision,m){store.importedArt(m)}
+ if(imported!=null)ImportedPainting(imported,m,people.size,remember(refresh,m,people){store.creditedSeconds(people,m)},Modifier.fillMaxWidth())else MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
  Spacer(Modifier.height(5.dp));PixelText(YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM")),size=12,bold=true)
  PixelText(String.format(Locale.US,"%.0f%%",fraction*100),size=11)
  }
@@ -601,6 +777,11 @@ private fun Store.saveNotes(notes:List<Note>){
  header("Settings")
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)){
  PixelText("Your corner",size=18,bold=true)
+ PixelButton("Import artwork ZIPs",{artPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},Modifier.fillMaxWidth(),enabled=!importing)
+ PixelText("$libraryCount private artworks",size=12)
+ if(importStatus.isNotEmpty())PixelText(importStatus,size=12)
+ PixelButton(if(homeApp)"Change default home app"else "Use as home launcher",{chooseHome()},Modifier.fillMaxWidth())
+ if(launcherError.isNotEmpty())PixelText(launcherError,size=12)
  PixelButton("Replace portrait art",{pickerLand=false;picker.launch("image/*")},Modifier.fillMaxWidth())
  PixelButton("Replace landscape art",{pickerLand=true;picker.launch("image/*")},Modifier.fillMaxWidth())
  PixelButton("Restore default art",{File(ctx.filesDir,"portrait.img").delete();File(ctx.filesDir,"landscape.img").delete();sceneRevision++},Modifier.fillMaxWidth())
@@ -618,6 +799,25 @@ private fun Store.saveNotes(notes:List<Note>){
  Row(verticalAlignment=Alignment.CenterVertically){PixelText("Rain during sessions",Modifier.weight(1f),size=13);Switch(checked=rain,onCheckedChange={rain=it;store.p.edit().putBoolean("rain",it).apply()})}
  PixelText("Rain volume",size=12);Slider(value=rainVolume,onValueChange={rainVolume=it;store.p.edit().putFloat("rainVolume",it).apply()},enabled=rain)
  HorizontalDivider(color=frameLight);PixelText("Your journal and hobby logs stay on this device.",size=12)
+ }
+ }
+ }
+ @Composable fun appDrawer(){
+ Column(Modifier.fillMaxSize()){
+ header("Apps")
+ OutlinedTextField(value=appSearch,onValueChange={appSearch=it},singleLine=true,modifier=Modifier.fillMaxWidth(),placeholder={Text("Search apps")})
+ Spacer(Modifier.height(12.dp))
+ if(launcherError.isNotEmpty())PixelText(launcherError,size=12)
+ LazyVerticalGrid(columns=GridCells.Adaptive(88.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ items(appList.filter{it.label.contains(appSearch,true)},key={it.component.flattenToString()}){app->
+ Column(Modifier.fillMaxWidth().clickable(role=Role.Button){
+ runCatching{ctx.startActivity(Intent.makeMainActivity(app.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));appSearch="";open(0)}.onFailure{launcherError="Could not open "+app.label}
+ }.padding(5.dp),horizontalAlignment=Alignment.CenterHorizontally){
+ val icon=remember(app.component){runCatching{app.icon.toBitmap(72,72).asImageBitmap()}.getOrNull()}
+ if(icon!=null)Image(bitmap=icon,contentDescription=null,modifier=Modifier.size(48.dp))
+ PixelText(app.label,size=11,align=TextAlign.Center)
+ }
+ }
  }
  }
  }
@@ -640,7 +840,13 @@ private fun Store.saveNotes(notes:List<Note>){
  PixelIcon("clock",Modifier.size(23.dp));PixelText(session.hobby+" · "+clockText(session),size=14,color=paperLight,bold=true)
  }
  }
- Spacer(Modifier.weight(1f))
+ Spacer(Modifier.weight(1f).fillMaxWidth().pointerInput(Unit){
+ var drag=0f
+ detectVerticalDragGestures(onDragStart={drag=0f},onDragEnd={if(drag < -48.dp.toPx()){appSearch="";open(6)}}){change,amount->change.consume();drag+=amount}
+ })
+ Box(Modifier.fillMaxWidth().height(28.dp).clickable(role=Role.Button){appSearch="";open(6)}.semantics{contentDescription="Open apps"},contentAlignment=Alignment.Center){
+ Box(Modifier.width(35.dp).height(5.dp).background(paperLight))
+ }
  Row(Modifier.fillMaxWidth().padding(bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(if(wide)22.dp else 16.dp,Alignment.CenterHorizontally)){
  IconTile("clock","Pomodoro",{open(1)},Modifier.size(if(wide)76.dp else 68.dp))
  IconTile("pixels","Pixel tracker",{open(2)},Modifier.size(if(wide)76.dp else 68.dp))
@@ -656,6 +862,7 @@ private fun Store.saveNotes(notes:List<Note>){
  3->gallery()
  4->journal()
  5->settings()
+ 6->appDrawer()
  }
  }
  }
