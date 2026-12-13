@@ -150,15 +150,10 @@ private val art=listOf(
  ".YYYY.SSSSSSSSYYSSSSSSSS", // Treasure
  ".PPPP.PPYYPPPPWWPP.SSSS.", // Magic book
 )
-private val themes = linkedMapOf(
- "Surprise me" to art.indices.toList(),
- "Cute animals" to (24 until 32).toList(),
- "Plants & flowers" to (32 until 40).toList(),
- "Cozy objects" to (40 until 48).toList(),
- "Sweet treats" to (48 until 56).toList(),
- "Sky & nature" to (56 until 64).toList(),
- "Little magic" to (64 until 72).toList()
-)
+private val artworkThemes=listOf("Paintings","Landscapes")
+private fun validArtTheme(value:String?)=if(value=="Landscapes"||value=="Sky & nature")"Landscapes" else "Paintings"
+private fun artCategory(p:android.content.SharedPreferences,name:String):String=
+ validArtTheme(p.getString("artCategory|"+name,if(name.startsWith("zanin_"))"Landscapes"else "Paintings"))
 private fun monthKey()=YearMonth.now().toString()
 private fun week()=((LocalDate.now().dayOfMonth-1)/7).coerceAtMost(3)
 private val parchment=Color(0xFFF0D9AC)
@@ -188,8 +183,10 @@ private class Store(val context:Context){
  fun seconds(h:String,w:Int,m:String=monthKey())=p.getLong(key(h,w,m),0)
  fun add(h:String,w:Int,m:String,s:Long){if(s>0)p.edit().putLong(key(h,w,m),seconds(h,w,m)+s).apply()}
  fun totalSeconds()=p.all.entries.filter{it.key.startsWith("time|")}.sumOf{(it.value as? Long)?:0L}
- fun theme(m:String)=p.getString("monthlyTheme|"+m,p.getString("defaultTheme","Surprise me")) ?: "Surprise me"
- fun setTheme(m:String,t:String){p.edit().putString("monthlyTheme|"+m,t).remove("monthlyArt|"+m).apply()}
+ fun defaultTheme()=validArtTheme(p.getString("defaultTheme",null))
+ fun theme(m:String)=validArtTheme(p.getString("monthlyTheme|"+m,defaultTheme()))
+ fun hasImportedAssignment(m:String)=p.getString("importedArt|"+m,null)?.let{File(context.filesDir,"private_art/"+it).isFile}==true
+ fun setTheme(m:String,t:String){p.edit().putString("monthlyTheme|"+m,t).remove("monthlyArt|"+m).remove("importedArt|"+m).apply()}
  fun roster(m:String,hobbies:List<String>):List<String>{
  val k="monthlyRoster|"+m
  val old=p.getString(k,null)?.split("|")?.filter{it.isNotBlank()}
@@ -208,19 +205,19 @@ private class Store(val context:Context){
  p.getString(key,null)?.let{old->File(dir,old).takeIf{it.isFile}?.let{return it}}
  // Earlier months keep their original artwork. Future months are not assigned prematurely.
  if(m!=monthKey())return null
- val pool=dir.listFiles()?.filter{it.isFile&&it.extension=="png"}?.sortedBy{it.name}.orEmpty()
+ val pool=dir.listFiles()?.filter{it.isFile&&it.extension=="png"&&artCategory(p,it.name)==theme(m)}?.sortedBy{it.name}.orEmpty()
  if(pool.isEmpty())return null
  val used=p.all.filterKeys{it.startsWith("importedArt|")}.values.toSet()
  val choices=pool.filter{it.name !in used}.ifEmpty{pool.filter{it.name!=p.getString("importedArt|"+YearMonth.parse(m).minusMonths(1).toString(),null)}.ifEmpty{pool}}
  val chosen=choices[Random(m.hashCode() xor p.getInt("artSeed",0)).nextInt(choices.size)]
- p.edit().putString(key,chosen.name).apply()
+ p.edit().putString(key,chosen.name).putString("monthlyTheme|"+m,theme(m)).apply()
  return chosen
  }
  fun picture(m:String):String{
  val k="monthlyArt|"+m
  val old=p.getInt(k,-1)
  if(old in art.indices)return art[old]
- val pool=themes[theme(m)]?:art.indices.toList()
+ val pool=art.indices.toList()
  val seed=if(p.contains("artSeed"))p.getInt("artSeed",0) else Random.nextInt().also{p.edit().putInt("artSeed",it).apply()}
  val n=pool[Random(seed xor m.hashCode()).nextInt(pool.size)]
  p.edit().putInt(k,n).apply()
@@ -394,9 +391,10 @@ private fun folderArtworkUris(ctx:Context,tree:Uri):List<Uri>{
  }
  return result
 }
-private fun importArtworkImages(ctx:Context,uris:List<Uri>):ArtImportResult{
+private fun importArtworkImages(ctx:Context,uris:List<Uri>,category:String):ArtImportResult{
  val dir=File(ctx.filesDir,"private_art").apply{mkdirs()}
- val known=dir.listFiles()?.filter{it.isFile&&it.extension=="png"}?.mapNotNull{runCatching{artworkDigest(it)}.getOrNull()}?.toMutableSet()?:mutableSetOf<String>()
+ val prefs=ctx.getSharedPreferences("cosy",0)
+ val known=dir.listFiles()?.filter{it.isFile&&it.extension=="png"}?.mapNotNull{file->runCatching{artworkDigest(file) to file.name}.getOrNull()}?.toMap()?.toMutableMap()?:mutableMapOf<String,String>()
  var added=0;var duplicates=0;var skipped=0
  for(uri in uris.distinct().take(2000)){
  val tmp=File(dir,"import-"+UUID.randomUUID().toString()+".tmp")
@@ -411,9 +409,9 @@ private fun importArtworkImages(ctx:Context,uris:List<Uri>):ArtImportResult{
  val ok=try{tmp.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}}finally{bitmap.recycle()}
  if(!ok){skipped++;continue}
  val hash=artworkDigest(tmp)
- if(hash in known){duplicates++;continue}
+ if(hash in known){prefs.edit().putString("artCategory|"+known.getValue(hash),category).apply();duplicates++;continue}
  val destination=File(dir,"image_"+hash+".png")
- if(tmp.renameTo(destination)){known.add(hash);added++}else skipped++
+ if(tmp.renameTo(destination)){known[hash]=destination.name;prefs.edit().putString("artCategory|"+destination.name,category).apply();added++}else skipped++
  }catch(e:Exception){skipped++}
  finally{tmp.delete()}
  }
@@ -487,19 +485,23 @@ private fun Store.saveNotes(notes:List<Note>){
  var artRevision by remember{mutableIntStateOf(0)}
  var importing by remember{mutableStateOf(false)}
  var importStatus by remember{mutableStateOf("")}
+ var importCategory by rememberSaveable{mutableStateOf("Paintings")}
  val scope=rememberCoroutineScope()
- val libraryCount=remember(artRevision){File(ctx.filesDir,"private_art").listFiles()?.count{it.isFile&&it.extension=="png"}?:0}
+ val libraryFiles=remember(artRevision){File(ctx.filesDir,"private_art").listFiles()?.filter{it.isFile&&it.extension=="png"}.orEmpty()}
+ val libraryCount=libraryFiles.size
+ val paintingCount=remember(artRevision){libraryFiles.count{artCategory(store.p,it.name)=="Paintings"}}
  fun importImages(tree:Uri?,images:List<Uri>){
  if(importing)return
  importing=true;importStatus="Importing artwork…"
+ val category=importCategory
  scope.launch{
  val result=withContext(Dispatchers.IO){runCatching{
  val selected=if(tree!=null)folderArtworkUris(ctx,tree)else images
- importArtworkImages(ctx,selected)
+ importArtworkImages(ctx,selected,category)
  }}
  artRevision++;refresh++;importing=false
  importStatus=result.fold(
- onSuccess={r->if(r.added==0&&r.duplicates==0&&r.skipped==0)"No images in this folder. Choose the folder containing the pictures." else "Imported "+r.added+" · "+r.duplicates+" duplicates · "+r.skipped+" skipped"},
+ onSuccess={r->if(r.added==0&&r.duplicates==0&&r.skipped==0)"No images in this folder. Choose the folder containing the pictures." else "Imported "+r.added+" · "+r.duplicates+" duplicates updated · "+r.skipped+" skipped"},
  onFailure={"Could not read the selected artwork."})
  }
  }
@@ -636,7 +638,7 @@ private fun Store.saveNotes(notes:List<Note>){
  val picture=remember(refresh,m){store.picture(m)}
  val earned=remember(refresh,m,people){store.creditedSeconds(people,m)}
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
- Box(Modifier.widthIn(max=360.dp).fillMaxWidth().pixelFrame(frameLight).padding(7.dp)){if(imported!=null)ImportedPainting(imported,m,people.size,earned,Modifier.fillMaxWidth())else MonthlyArt(picture,m,fraction,Modifier.fillMaxWidth())}
+ Box(Modifier.widthIn(max=360.dp).fillMaxWidth().pixelFrame(frameLight).padding(7.dp)){if(imported!=null)ImportedPainting(imported,m,people.size,earned,Modifier.fillMaxWidth())else if(m==monthKey()){Box(Modifier.fillMaxWidth().aspectRatio(1.5f).background(forest).padding(12.dp),contentAlignment=Alignment.Center){PixelText("Import "+store.theme(m).lowercase(Locale.ROOT)+" in Settings",color=paperLight,size=13,align=TextAlign.Center)}}else MonthlyArt(picture,m,fraction,Modifier.fillMaxWidth())}
  Spacer(Modifier.height(8.dp))
  PixelText(if(fraction>=1f)"100%" else String.format(Locale.US,"%.1f%%",fraction*100),size=22,bold=true)
  Box(Modifier.fillMaxWidth().height(15.dp).pixelFrame(paperLight).padding(5.dp)){
@@ -700,7 +702,7 @@ private fun Store.saveNotes(notes:List<Note>){
  header(month.format(DateTimeFormatter.ofPattern("MMMM yyyy")))
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
  PixelButton("‹",{monthString=month.minusMonths(1).toString()})
- PixelButton("Theme",{themeDialog=true},enabled=!started&&libraryCount==0)
+ PixelButton(store.theme(m),{themeDialog=true},enabled=m==monthKey()&&(!started||!store.hasImportedAssignment(m)))
  PixelButton("›",{monthString=month.plusMonths(1).toString()})
  }
  Spacer(Modifier.height(12.dp))
@@ -723,7 +725,7 @@ private fun Store.saveNotes(notes:List<Note>){
  val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
  Column(Modifier.pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
  val imported=remember(artRevision,m){store.importedArt(m)}
- if(imported!=null)ImportedPainting(imported,m,people.size,remember(refresh,m,people){store.creditedSeconds(people,m)},Modifier.fillMaxWidth())else MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
+ if(imported!=null)ImportedPainting(imported,m,people.size,remember(refresh,m,people){store.creditedSeconds(people,m)},Modifier.fillMaxWidth())else if(m==monthKey()){Box(Modifier.fillMaxWidth().aspectRatio(1.5f).background(forest))}else MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
  Spacer(Modifier.height(5.dp));PixelText(YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM")),size=12,bold=true)
  PixelText(String.format(Locale.US,"%.0f%%",fraction*100),size=11)
  }
@@ -775,16 +777,20 @@ private fun Store.saveNotes(notes:List<Note>){
  PixelButton("Apps",{appSearch="";open(6)},Modifier.fillMaxWidth())
  HorizontalDivider(color=frameLight)
  PixelText("Your corner",size=18,bold=true)
+ PixelText("Import as",size=13,bold=true)
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ artworkThemes.forEach{t->FilterChip(selected=importCategory==t,onClick={importCategory=t},enabled=!importing,label={PixelText(t,size=13)})}
+ }
  PixelButton("Import artwork folder",{artFolderPicker.launch(null)},Modifier.fillMaxWidth(),enabled=!importing)
  PixelButton("Import artwork images",{artImagePicker.launch(arrayOf("image/*"))},Modifier.fillMaxWidth(),enabled=!importing)
- PixelText("$libraryCount private artworks",size=12)
+ PixelText("$paintingCount paintings · "+(libraryCount-paintingCount)+" landscapes",size=12)
  if(importStatus.isNotEmpty())PixelText(importStatus,size=12)
  PixelButton(if(homeApp)"Change default home app"else "Use as home launcher",{chooseHome()},Modifier.fillMaxWidth())
  if(launcherError.isNotEmpty())PixelText(launcherError,size=12)
  PixelButton("Replace portrait art",{pickerLand=false;picker.launch("image/*")},Modifier.fillMaxWidth())
  PixelButton("Replace landscape art",{pickerLand=true;picker.launch("image/*")},Modifier.fillMaxWidth())
  PixelButton("Restore default art",{File(ctx.filesDir,"portrait.img").delete();File(ctx.filesDir,"landscape.img").delete();sceneRevision++},Modifier.fillMaxWidth())
- PixelButton("Art theme: "+store.p.getString("defaultTheme","Surprise me"),{defaultThemeDialog=true},Modifier.fillMaxWidth())
+ PixelButton("Art theme: "+store.defaultTheme(),{defaultThemeDialog=true},Modifier.fillMaxWidth())
  if(replaceError.isNotEmpty())PixelText(replaceError,size=12)
  HorizontalDivider(color=frameLight)
  PixelText("Focus & rest",size=18,bold=true)
@@ -862,7 +868,7 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  }
  if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={PixelText("A new hobby",size=18,bold=true)},text={OutlinedTextField(value=name,onValueChange={name=it},singleLine=true,label={Text("Hobby name")})},confirmButton={TextButton(onClick={val n=name.trim().replace("|","");if(n.isNotEmpty()&&n !in hobbies){hobbies=hobbies+n;store.p.edit().putString("hobbies",hobbies.joinToString("|")).apply();refresh++};name="";addDialog=false}){Text("Add")}},dismissButton={TextButton(onClick={addDialog=false}){Text("Cancel")}})
- if(themeDialog||defaultThemeDialog)AlertDialog(onDismissRequest={themeDialog=false;defaultThemeDialog=false},title={PixelText("Artwork theme",size=18,bold=true)},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState())){themes.keys.forEach{t->Row(Modifier.fillMaxWidth().clickable{if(defaultThemeDialog)store.p.edit().putString("defaultTheme",t).apply()else store.setTheme(monthString,t);refresh++;themeDialog=false;defaultThemeDialog=false}.padding(12.dp)){PixelText(t,size=14)}}}},confirmButton={TextButton(onClick={themeDialog=false;defaultThemeDialog=false}){Text("Close")}})
+ if(themeDialog||defaultThemeDialog)AlertDialog(onDismissRequest={themeDialog=false;defaultThemeDialog=false},title={PixelText("Artwork theme",size=18,bold=true)},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState())){artworkThemes.forEach{t->Row(Modifier.fillMaxWidth().clickable{if(defaultThemeDialog)store.p.edit().putString("defaultTheme",t).apply()else store.setTheme(monthString,t);refresh++;artRevision++;themeDialog=false;defaultThemeDialog=false}.padding(12.dp)){PixelText(t,size=14)}}}},confirmButton={TextButton(onClick={themeDialog=false;defaultThemeDialog=false}){Text("Close")}})
  if(snapDialog)AlertDialog(onDismissRequest={snapDialog=false},title={PixelText("A little snap",size=18,bold=true)},text={
  Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
  PixelButton("Take a photo",{snapDialog=false;takeSnap()},Modifier.fillMaxWidth())
