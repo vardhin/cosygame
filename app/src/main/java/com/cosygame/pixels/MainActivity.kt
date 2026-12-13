@@ -913,9 +913,11 @@ private fun Store.saveNotes(notes:List<Note>){
  items((1..12).toList()){n->
  val m=YearMonth.of(month.year,n).toString();val people=remember(m,hobbies){store.roster(m,hobbies)}
  val fraction=remember(refresh,m,people){store.monthlyProgress(people,m)}
- Column(Modifier.pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
+ Column(Modifier.fillMaxWidth().pixelFrame(paperLight).clickable{monthString=m;open(2)}.padding(10.dp),horizontalAlignment=Alignment.CenterHorizontally){
  val imported=remember(artRevision,m){store.importedArt(m)}
- if(imported!=null)ImportedPainting(imported,m,people.size,remember(refresh,m,people){store.creditedSeconds(people,m)},Modifier.fillMaxWidth())else if(m==monthKey()){Box(Modifier.fillMaxWidth().aspectRatio(1.5f).background(forest))}else MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxWidth())
+ Box(Modifier.fillMaxWidth().aspectRatio(1f).background(parchment),contentAlignment=Alignment.Center){
+ if(imported!=null)ImportedPainting(imported,m,people.size,remember(refresh,m,people){store.creditedSeconds(people,m)},Modifier.fillMaxSize())else if(m==monthKey()){Box(Modifier.fillMaxSize().background(forest))}else MonthlyArt(remember(refresh,m){store.picture(m)},m,fraction,Modifier.fillMaxSize())
+ }
  Spacer(Modifier.height(5.dp));PixelText(YearMonth.parse(m).format(DateTimeFormatter.ofPattern("MMM")),size=12,bold=true)
  PixelText(String.format(Locale.US,"%.0f%%",fraction*100),size=11)
  }
