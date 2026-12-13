@@ -47,6 +47,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1052,13 +1058,38 @@ private fun Store.saveNotes(notes:List<Note>){
  delay(1000L)
  }
  }
- PixelText(homeTime,Modifier.padding(top=10.dp),size=if(wide)52 else 44,color=parchment,bold=true)
  if(session.running||session.elapsed>0&&session.elapsed<session.duration){
  Row(Modifier.padding(top=7.dp).pixelFrame(frame).clickable{open(1)}.padding(horizontal=12.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
  PixelIcon("clock",Modifier.size(23.dp));PixelText(session.hobby+" · "+clockText(session),size=14,color=paperLight,bold=true)
  }
  }
- Spacer(Modifier.weight(1f))
+ BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()){
+ val orientation=if(land)"landscape"else "portrait"
+ val xKey="homeClockX|"+orientation
+ val yKey="homeClockY|"+orientation
+ var clockX by remember(orientation){mutableFloatStateOf(store.p.getFloat(xKey,0f).coerceIn(0f,1f))}
+ var clockY by remember(orientation){mutableFloatStateOf(store.p.getFloat(yKey,0f).coerceIn(0f,1f))}
+ var clockSize by remember{mutableStateOf(IntSize.Zero)}
+ val availableX=(constraints.maxWidth-clockSize.width).coerceAtLeast(0).toFloat()
+ val availableY=(constraints.maxHeight-clockSize.height).coerceAtLeast(0).toFloat()
+ fun saveClockPosition(){store.p.edit().putFloat(xKey,clockX).putFloat(yKey,clockY).apply()}
+ PixelText(homeTime,Modifier
+ .offset{IntOffset((clockX*availableX).roundToInt(),(clockY*availableY).roundToInt())}
+ .onSizeChanged{clockSize=it}
+ .pointerInput(orientation,availableX,availableY){
+ detectDragGesturesAfterLongPress(
+ onDragEnd={saveClockPosition()},
+ onDragCancel={saveClockPosition()}
+ ){change,amount->
+ change.consume()
+ if(availableX>0f)clockX=(clockX+amount.x/availableX).coerceIn(0f,1f)
+ if(availableY>0f)clockY=(clockY+amount.y/availableY).coerceIn(0f,1f)
+ }
+ }
+ .semantics{contentDescription="Clock, "+homeTime+". Long press and drag to reposition."}
+ .padding(vertical=5.dp),
+ size=if(wide)52 else 44,color=parchment,bold=true)
+ }
  BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom=4.dp)){
  val gap=if(wide)22.dp else 10.dp
  val tile=((maxWidth-gap*3)/4).coerceAtMost(if(wide)76.dp else 68.dp)
