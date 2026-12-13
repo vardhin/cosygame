@@ -335,10 +335,6 @@ private val iconPaths=mapOf(
  }
 }
 
-@Composable private fun CompletionNote(){
- PixelText("Congratulations! You completed this month.",Modifier.fillMaxWidth().padding(vertical=6.dp),size=14,color=forest,bold=true,align=TextAlign.Center)
-}
-
 private data class Note(val id:String,val date:String,val body:String,val photo:String="")
 private fun Store.notes():List<Note>{
  val arr=runCatching{JSONArray(p.getString("thoughts","[]"))}.getOrElse{JSONArray()}
@@ -471,13 +467,12 @@ private fun Store.saveNotes(notes:List<Note>){
  Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally){
  Box(Modifier.widthIn(max=300.dp).fillMaxWidth().pixelFrame(frameLight).padding(7.dp)){MonthlyArt(picture,m,fraction,Modifier.fillMaxWidth())}
  Spacer(Modifier.height(8.dp))
- PixelText(String.format(Locale.US,"%.1f%%",fraction*100),size=22,bold=true)
+ PixelText(if(fraction>=1f)"100%" else String.format(Locale.US,"%.1f%%",fraction*100),size=22,bold=true)
  Box(Modifier.fillMaxWidth().height(15.dp).pixelFrame(paperLight).padding(5.dp)){
  Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f,1f)).background(forest))
  }
  val actual=remember(refresh,m,people){people.sumOf{store.monthlySeconds(it,m)}}
  PixelText(timeText(actual)+" logged · "+(total/2)+" h goal",size=12)
- if(fraction>=1f){Spacer(Modifier.height(8.dp));CompletionNote()}
  }
  }
  @Composable fun taskSheet(m:String,people:List<String>){
