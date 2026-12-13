@@ -377,6 +377,7 @@ private fun Modifier.pixelFrame(fill:Color=parchment,edge:Color=frame)=drawBehin
 }
 // SVG paths from Pixelarticons by Gerrit Halfmann, MIT (see bundled license).
 private val iconPaths=mapOf(
+ "apps" to listOf("M3 3h4v4H3zM10 3h4v4h-4zM17 3h4v4h-4zM3 10h4v4H3zM10 10h4v4h-4zM17 10h4v4h-4zM3 17h4v4H3zM10 17h4v4h-4zM17 17h4v4h-4z"),
  "clock" to listOf("M8 5h8v2H8zm0 14h8v2H8zM6 7h2v2H6zm0 10h2v2H6zM16 7h2v2h-2zm0 10h2v2h-2zM4 9h2v8H4zm14 0h2v8h-2zM4 2h2v2H4zm0 17h2v2H4zm14 0h2v2h-2zm0-17h2v2h-2zM2 4h2v2H2zm18 0h2v2h-2zm-9 5h2v4h-2zm2 4h2v2h-2z"),
  "pixels" to listOf("M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zM4 8h16v2H4zm0 6h16v2H4z","M8 4h2v16H8zm6 0h2v16h-2z"),
  "gallery" to listOf("M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zm-4 8h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm-8 0h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2z","M20 16h2v2h-2zM8 16h2v2H8zm-2 2h2v2H6zM8 6h2v2H8zM6 8h2v2H6zm2 2h2v2H8zm2-2h2v2h-2z"),
@@ -754,10 +755,10 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  editing=null;draft="";draftPhoto="";photoError=""
  }
- BackHandler(page!=0||homeApp){if(editing!=null){saveDraft()}else if(page==1&&timerExpanded)timerExpanded=false else if(page==6)open(5)else if(page!=0)open(0)}
+ BackHandler(page!=0||homeApp){if(editing!=null){saveDraft()}else if(page==1&&timerExpanded)timerExpanded=false else if(page!=0)open(0)}
  @Composable fun header(title:String,extra:(@Composable ()->Unit)?=null){
  Row(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
- IconTile("back",if(page==6)"Back to settings"else "Back to cozy corner",{if(editing!=null)saveDraft()else if(page==6)open(5)else open(0)},Modifier.size(48.dp))
+ IconTile("back","Back to cozy corner",{if(editing!=null)saveDraft()else open(0)},Modifier.size(48.dp))
  PixelText(title,Modifier.weight(1f),size=19,bold=true,align=TextAlign.Center)
  if(extra!=null)extra()else Spacer(Modifier.width(48.dp))
  }
@@ -960,8 +961,6 @@ private fun Store.saveNotes(notes:List<Note>){
  Column(Modifier.fillMaxSize()){
  header("Settings")
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)){
- PixelButton("Apps",{appSearch="";open(6)},Modifier.fillMaxWidth())
- HorizontalDivider(color=frameLight)
  PixelText("Your corner",size=18,bold=true)
  PixelText("Import as",size=13,bold=true)
  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -1032,6 +1031,9 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  }
  Spacer(Modifier.weight(1f))
+ Box(Modifier.fillMaxWidth().padding(bottom=10.dp),contentAlignment=Alignment.CenterEnd){
+ IconTile("apps","Apps",{appSearch="";open(6)},Modifier.size(52.dp))
+ }
  Row(Modifier.fillMaxWidth().padding(bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(if(wide)22.dp else 16.dp,Alignment.CenterHorizontally)){
  IconTile("clock","Pomodoro",{open(1)},Modifier.size(if(wide)76.dp else 68.dp))
  IconTile("pixels","Pixel tracker",{open(2)},Modifier.size(if(wide)76.dp else 68.dp))
