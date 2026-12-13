@@ -928,7 +928,7 @@ private fun Store.saveNotes(notes:List<Note>){
  @Composable fun journal(){
  Column(Modifier.fillMaxSize()){
  header(if(editing==null)"Thoughts"else "Your thoughts"){
- if(editing==null)IconTile("plus","New thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto="";photoError=""},Modifier.size(48.dp))
+ if(editing==null)Spacer(Modifier.size(48.dp))
  else PixelButton("Save",{saveDraft()})
  }
  if(editing!=null){
@@ -950,7 +950,7 @@ private fun Store.saveNotes(notes:List<Note>){
  PixelText("Little moments",Modifier.weight(1f),size=15,bold=true)
  IconTile("camera","New photo thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto="";photoError="";snapDialog=true},Modifier.size(48.dp))
  }
- if(notes.isEmpty()){PixelText("No thoughts yet. A blank page is a good place to begin.",size=14);PixelButton("Write a thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto=""})}
+ if(notes.isEmpty()){PixelText("No thoughts yet.",size=14)}
  notes.forEach{n->
  Column(Modifier.fillMaxWidth().pixelFrame(paperLight).clickable{editing=n.id;draft=n.body;draftPhoto=n.photo;photoError=""}.padding(13.dp)){
  PixelText(n.date,size=11,color=forest,bold=true)
