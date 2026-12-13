@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
  namespace = "com.cosygame.pixels"
  compileSdk = 36
- defaultConfig { applicationId = "com.cosygame.pixels"; minSdk = 26; targetSdk = 36; versionCode = 5; versionName = "2.0" }
+ defaultConfig { applicationId = "com.cosygame.pixels"; minSdk = 26; targetSdk = 36; versionCode = 6; versionName = "2.1" }
  buildFeatures { compose = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }

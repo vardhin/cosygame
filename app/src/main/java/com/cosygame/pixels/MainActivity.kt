@@ -2,6 +2,10 @@ package com.cosygame.pixels
 
 import android.Manifest
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.core.content.FileProvider
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -264,27 +268,28 @@ private fun Modifier.pixelFrame(fill:Color=parchment,edge:Color=frame)=drawBehin
 @Composable private fun PixelText(value:String,modifier:Modifier=Modifier,size:Int=15,color:Color=inkBrown,bold:Boolean=false,align:TextAlign?=null){
  Text(value,modifier=modifier,fontFamily=FontFamily.Monospace,fontWeight=if(bold)FontWeight.Bold else FontWeight.Normal,fontSize=size.sp,color=color,textAlign=align)
 }
-private val icons=mapOf(
- "clock" to listOf("....KKKK....","...KYYYYK...","....KKKK....","..KKKKKKKK..",".KWWWWWWWWK.","KWWWWKWWWWWK","KWWWWKWWWWWK","KWWWWKKKWWWK","KWWWWWWWWWWK",".KWWWWWWWWK.","..KKKKKKKK..","...SS..SS..."),
- "pixels" to listOf("KKKKKKKKKKKK","KWWWWWWWWWWK","KGGKYYKPPKWK","KGGKYYKPPKWK","KKKKKKKKKKWK","KYYKGGKBBKWK","KYYKGGKBBKWK","KKKKKKKKKKWK","KBBKYYKGGKWK","KBBKYYKGGKWK","KWWWWWWWWWWK","KKKKKKKKKKKK"),
- "gallery" to listOf("KKKKKKKKKKKK","KSSSSSSSSSSK","KSB B B B B S K".replace(" ",""),"KSBBBBYBBBSK","KSBBBBBBBBSK","KSBBGBBBBBSK","KSBGGGBGBBSK","KSGGGGGGGGSK","KSGGYYGGGGSK","KSSSSSSSSSSK","KKKKKKKKKKKK","............"),
- "book" to listOf("............",".KKKK.KKKK..","KWWWWKWWWWK.","KWSSWK WSSWK.".replace(" ",""),"KWWWWKWWWWK.","KWSSWK WSSWK.".replace(" ",""),"KWWWWKWWWWK.","KWSSWK WSSWK.".replace(" ",""),"KWWWWKWWWWK.",".KKKKKKKKK..",".....K......","............"),
- "gear" to listOf("....KKKK....","..KKYYYYKK..",".KYKYYYYKYK.","KYYYYYYYYYYK","KY YKKKKY YK".replace(" ",""),"KYYKWWKYYYK.","KYYKWWKYYYK.","KYYYKKKYYYYK",".KYYYYYYYYK.","..KKYYYYKK..","....KKKK....","............"),
- "back" to listOf("............",".....K......","....KK......","...KKK......","..KKK.......",".KKKKKKKKKK.",".KKKKKKKKKK.","..KKK.......","...KKK......","....KK......",".....K......","............"),
- "play" to listOf("............","...K........","...KK.......","...KSK......","...KSSK.....","...KSSSK....","...KSSSK....","...KSSK.....","...KSK......","...KK.......","...K........","............"),
- "pause" to listOf("............","..KK..KK....","..KK..KK....","..KK..KK....","..KK..KK....","..KK..KK....","..KK..KK....","..KK..KK....","..KK..KK....","..KK..KK....","............","............"),
- "reset" to listOf("............","...KKKKK....","..KK...KK...","..K.....KK..","........KK..","........KK..","..K.....KK..","..KK...KK...","...KKKKK....","......K.....",".....KK.....","............"),
- "plus" to listOf("............",".....KK.....",".....KK.....",".....KK.....",".....KK.....",".KKKKKKKKKK.",".KKKKKKKKKK.",".....KK.....",".....KK.....",".....KK.....",".....KK.....","............"),
- "hour" to listOf("............","..KKKKKKKK..","...KYYYYK...","...KYYYYK...","....KYYK....",".....KK.....",".....KK.....","....KYYK....","...KYYYYK...","...KYYYYK...","..KKKKKKKK..","............")
+// SVG paths from Pixelarticons by Gerrit Halfmann, MIT (see bundled license).
+private val iconPaths=mapOf(
+ "clock" to listOf("M8 5h8v2H8zm0 14h8v2H8zM6 7h2v2H6zm0 10h2v2H6zM16 7h2v2h-2zm0 10h2v2h-2zM4 9h2v8H4zm14 0h2v8h-2zM4 2h2v2H4zm0 17h2v2H4zm14 0h2v2h-2zm0-17h2v2h-2zM2 4h2v2H2zm18 0h2v2h-2zm-9 5h2v4h-2zm2 4h2v2h-2z"),
+ "pixels" to listOf("M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zM4 8h16v2H4zm0 6h16v2H4z","M8 4h2v16H8zm6 0h2v16h-2z"),
+ "gallery" to listOf("M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zm-4 8h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm-8 0h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2z","M20 16h2v2h-2zM8 16h2v2H8zm-2 2h2v2H6zM8 6h2v2H8zM6 8h2v2H6zm2 2h2v2H8zm2-2h2v2h-2z"),
+ "book" to listOf("M2 3h9v2H2zM0 19h11v2H0zM13 3h9v2h-9zm0 16h11v2H13zM11 5h2v18h-2zM0 5h2v14H0zm22 0h2v14h-2zm-7 2h5v2h-5zm0 4h5v2h-5zm0 4h2v2h-2z"),
+ "gear" to listOf("M4 14h2v6H4zm6 0h2v6h-2zm-4-2h4v2H6zm0 8h4v2H6zm-4-4h2v2H2zm20-8h-4V6h4z","M10 16h12v2H10zm4-8H2V6h12zm6-4v2h-2V4zm0 6V8h-2v2zm-6-8h4v2h-4zm0 10h4v-2h-4zm-2-8h2v2h-2zm0 6h2V8h-2z"),
+ "back" to listOf("M20 11v2H4v-2zM8 13v2H6v-2zm2 2v2H8v-2zm2 2v2h-2v-2zm-4-6V9H6v2z","M10 15V7H8v8zm2 2V5h-2v12z"),
+ "play" to listOf("M15 11h-2V9h2zm0 4h-2v-2h2zm-2 2h-2v-2h2zm0-8h-2V7h2zm-2-2H9V5h2zM9 21H7V3h2zm6-8h2v-2h-2zm-6 4h2v2H9z"),
+ "pause" to listOf("M10 20H4V4h6v16Zm8-16v16h-6V4h6Zm-4 2v12h2V6h-2ZM6 18h2V6H6v12Z"),
+ "reset" to listOf("M18 20h-6v-2h6v2Zm2-2h-2v-8h2v8Zm-10-4H8v-2H6v-2H4V8h2V6h2V4h2v4h8v2h-8v4Z"),
+ "plus" to listOf("M13 11h7v2h-7v7h-2v-7H4v-2h7V4h2v7Z"),
+ "hour" to listOf("M16 22H8v-2h8v2Zm-8-2H6v-4h2v4Zm10 0h-2v-4h2v4Zm-8-4H8v-2h2v2Zm6 0h-2v-2h2v2Zm-6-6h4v4h-4v-4Zm0 0H8V8h2v2Zm6 0h-2V8h2v2ZM8 8H6V4h2v4Zm10 0h-2V4h2v4Zm-2-4H8V2h8v2Z"),
+ "camera" to listOf("M4 5h4v2H4zm4-2h8v2H8zm8 2h4v2h-4zM2 7h2v12H2zm2 12h16v2H4zM20 7h2v12h-2zM10 8h4v2h-4zm0 6h4v2h-4zm-2-4h2v4H8zm6 0h2v4h-2z"),
+ "trash" to listOf("M18 22H6V20H18V22ZM9 6H15V4H17V6H22V8H20V20H18V8H6V20H4V8H2V6H7V4H9V6ZM15 4H9V2H15V4Z"),
+ "close" to listOf("M7 19H5V17H7V19ZM19 19H17V17H19V19ZM9 15V17H7V15H9ZM17 17H15V15H17V17ZM11 15H9V13H11V15ZM15 15H13V13H15V15ZM13 13H11V11H13V13ZM11 11H9V9H11V11ZM15 11H13V9H15V11ZM9 9H7V7H9V9ZM17 9H15V7H17V9ZM7 7H5V5H7V7ZM19 7H17V5H19V7Z")
 )
-@Composable private fun PixelIcon(name:String,modifier:Modifier=Modifier){
- val sprite=icons[name]?:icons.getValue("pixels")
+@Composable private fun PixelIcon(name:String,modifier:Modifier=Modifier,tint:Color=inkBrown){
+ val paths=remember(name){(iconPaths[name]?:iconPaths.getValue("pixels")).map{PathParser().parsePathString(it).toPath()}}
  Canvas(modifier.aspectRatio(1f)){
- val step=minOf(size.width,size.height)/12
- for(y in 0 until 12)for(x in 0 until 12){
- val c=sprite.getOrNull(y)?.getOrNull(x)?:'.'
- if(c!='.')drawRect(when(c){'K'->Color(0xFF3B281F);'W'->Color(0xFFFFE9BB);'S'->Color(0xFF9B603D);else->Color(palette[c]?:0xFFE9BE63)},Offset(x*step,y*step),Size(step+.1f,step+.1f))
- }
+ val factor=minOf(size.width,size.height)/24f
+ scale(factor,factor,pivot=Offset.Zero){paths.forEach{drawPath(it,tint)}}
  }
 }
 @Composable private fun IconTile(icon:String,label:String,onClick:()->Unit,modifier:Modifier=Modifier,enabled:Boolean=true){
@@ -333,14 +338,14 @@ private val icons=mapOf(
  }
  }
 }
-private data class Note(val id:String,val date:String,val body:String)
+private data class Note(val id:String,val date:String,val body:String,val photo:String="")
 private fun Store.notes():List<Note>{
  val arr=runCatching{JSONArray(p.getString("thoughts","[]"))}.getOrElse{JSONArray()}
- return (0 until arr.length()).mapNotNull{i->arr.optJSONObject(i)?.let{Note(it.optString("id"),it.optString("date"),it.optString("body"))}}
+ return (0 until arr.length()).mapNotNull{i->arr.optJSONObject(i)?.let{Note(it.optString("id"),it.optString("date"),it.optString("body"),it.optString("photo"))}}
 }
 private fun Store.saveNotes(notes:List<Note>){
  val arr=JSONArray()
- notes.forEach{arr.put(JSONObject().put("id",it.id).put("date",it.date).put("body",it.body))}
+ notes.forEach{arr.put(JSONObject().put("id",it.id).put("date",it.date).put("body",it.body).put("photo",it.photo))}
  p.edit().putString("thoughts",arr.toString()).apply()
 }
 @OptIn(ExperimentalMaterial3Api::class)
@@ -362,6 +367,55 @@ private fun Store.saveNotes(notes:List<Note>){
  var notes by remember{mutableStateOf(store.notes())}
  var editing by rememberSaveable{mutableStateOf<String?>(null)}
  var draft by rememberSaveable{mutableStateOf("")}
+ var draftPhoto by rememberSaveable{mutableStateOf("")}
+ var pendingCapture by rememberSaveable{mutableStateOf("")}
+ var snapDialog by remember{mutableStateOf(false)}
+ var photoError by remember{mutableStateOf("")}
+ var viewingPhoto by remember{mutableStateOf("")}
+ val photoDir=remember{File(ctx.filesDir,"journal_photos").apply{mkdirs()}}
+ fun discardDraftPhoto(){
+ if(draftPhoto.isNotEmpty()&&notes.none{it.photo==draftPhoto})File(photoDir,draftPhoto).delete()
+ draftPhoto=""
+ }
+ fun setDraftPhoto(newName:String){discardDraftPhoto();draftPhoto=newName;photoError=""}
+ fun importPhoto(uri:Uri):String{
+ val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+ ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,bounds)}
+ if(bounds.outWidth<=0||bounds.outHeight<=0)error("Invalid image")
+ var sample=1
+ while(maxOf(bounds.outWidth,bounds.outHeight)/sample>2400)sample*=2
+ val options=BitmapFactory.Options().apply{inSampleSize=sample}
+ val bitmap=ctx.contentResolver.openInputStream(uri)?.use{BitmapFactory.decodeStream(it,null,options)}?:error("Unreadable image")
+ val filename=UUID.randomUUID().toString()+".jpg"
+ File(photoDir,filename).outputStream().use{if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it))error("Save failed")}
+ bitmap.recycle()
+ return filename
+ }
+ val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()){uri->
+ if(uri!=null)runCatching{setDraftPhoto(importPhoto(uri))}.onFailure{photoError="Could not attach that photo."}
+ }
+ val capture=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){success->
+ if(pendingCapture.isNotEmpty()){
+ val file=File(photoDir,pendingCapture)
+ if(success&&file.length()>0){
+ val capturedName=pendingCapture
+ runCatching{
+ val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".photos",file)
+ setDraftPhoto(importPhoto(uri))
+ }.onFailure{photoError="Could not save photo."}
+ File(photoDir,capturedName).delete()
+ }else file.delete()
+ pendingCapture=""
+ }
+ }
+ fun takeSnap(){
+ runCatching{
+ pendingCapture=UUID.randomUUID().toString()+".jpg"
+ val file=File(photoDir,pendingCapture).apply{createNewFile()}
+ capture.launch(FileProvider.getUriForFile(ctx,ctx.packageName+".photos",file))
+ }.onFailure{if(pendingCapture.isNotEmpty())File(photoDir,pendingCapture).delete();pendingCapture="";photoError="Camera unavailable. You can choose a photo instead."}
+ }
+
  var deleteNote by remember{mutableStateOf<Note?>(null)}
  var notify by remember{mutableStateOf(store.p.getBoolean("notify",true))}
  var rain by remember{mutableStateOf(store.p.getBoolean("rain",false))}
@@ -390,8 +444,15 @@ private fun Store.saveNotes(notes:List<Note>){
  fun start(){if(!session.running){if(session.hobby!=selectedHobby)change(selectedHobby,session.mode);store.start(ctx);session=store.session();refresh++}}
  fun saveDraft(){
  val text=draft.trim()
- if(text.isNotEmpty()){val id=editing?:UUID.randomUUID().toString();val old=notes.firstOrNull{it.id==id};val date=old?.date?:LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm"));notes=listOf(Note(id,date,text))+notes.filter{it.id!=id};store.saveNotes(notes)}
- editing=null;draft=""
+ if(text.isNotEmpty()||draftPhoto.isNotEmpty()){
+ val id=editing?:UUID.randomUUID().toString()
+ val old=notes.firstOrNull{it.id==id}
+ val date=old?.date?:LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd MMM yyyy · HH:mm"))
+ notes=listOf(Note(id,date,text,draftPhoto))+notes.filter{it.id!=id}
+ store.saveNotes(notes)
+ if(old!=null&&old.photo.isNotEmpty()&&old.photo!=draftPhoto)File(photoDir,old.photo).delete()
+ }
+ editing=null;draft="";draftPhoto="";photoError=""
  }
  BackHandler(page!=0){if(editing!=null){saveDraft()}else open(0)}
  @Composable fun header(title:String,extra:(@Composable ()->Unit)?=null){
@@ -503,21 +564,35 @@ private fun Store.saveNotes(notes:List<Note>){
  @Composable fun journal(){
  Column(Modifier.fillMaxSize()){
  header(if(editing==null)"Thoughts"else "Your thoughts"){
- if(editing==null)IconTile("plus","New thought",{editing=UUID.randomUUID().toString();draft=""},Modifier.size(48.dp))
+ if(editing==null)IconTile("plus","New thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto="";photoError=""},Modifier.size(48.dp))
  else PixelButton("Save",{saveDraft()})
  }
  if(editing!=null){
- PixelText("A little space for anything on your mind.",size=12)
- Spacer(Modifier.height(8.dp))
- OutlinedTextField(value=draft,onValueChange={draft=it},modifier=Modifier.fillMaxWidth().weight(1f),placeholder={Text("Write freely...")})
- Spacer(Modifier.height(8.dp));PixelButton("Save thought",{saveDraft()},Modifier.fillMaxWidth())
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+ PixelText("A little space for your day.",Modifier.weight(1f),size=12)
+ IconTile("camera","Add a snap",{snapDialog=true},Modifier.size(48.dp))
+ }
+ if(draftPhoto.isNotEmpty()){
+ JournalPhoto(File(photoDir,draftPhoto),Modifier.fillMaxWidth().heightIn(max=270.dp).clickable{viewingPhoto=draftPhoto})
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={discardDraftPhoto()}){PixelText("Remove photo",size=12)}}
+ }
+ if(photoError.isNotEmpty())PixelText(photoError,size=12)
+ OutlinedTextField(value=draft,onValueChange={draft=it},modifier=Modifier.fillMaxWidth().heightIn(min=180.dp),placeholder={Text("Write freely...")})
+ PixelButton("Save thought",{saveDraft()},Modifier.fillMaxWidth())
+ }
  }else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
- if(notes.isEmpty()){PixelText("No thoughts yet. A blank page is a good place to begin.",size=14);PixelButton("Write a thought",{editing=UUID.randomUUID().toString();draft=""})}
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+ PixelText("Little moments",Modifier.weight(1f),size=15,bold=true)
+ IconTile("camera","New photo thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto="";photoError="";snapDialog=true},Modifier.size(48.dp))
+ }
+ if(notes.isEmpty()){PixelText("No thoughts yet. A blank page is a good place to begin.",size=14);PixelButton("Write a thought",{editing=UUID.randomUUID().toString();draft="";draftPhoto=""})}
  notes.forEach{n->
- Column(Modifier.fillMaxWidth().pixelFrame(paperLight).clickable{editing=n.id;draft=n.body}.padding(13.dp)){
+ Column(Modifier.fillMaxWidth().pixelFrame(paperLight).clickable{editing=n.id;draft=n.body;draftPhoto=n.photo;photoError=""}.padding(13.dp)){
  PixelText(n.date,size=11,color=forest,bold=true)
- Spacer(Modifier.height(6.dp));Text(n.body,maxLines=4,overflow=TextOverflow.Ellipsis,color=inkBrown)
- TextButton(onClick={deleteNote=n}){PixelText("Delete",size=11)}
+ if(n.photo.isNotEmpty()){Spacer(Modifier.height(8.dp));JournalPhoto(File(photoDir,n.photo),Modifier.fillMaxWidth().heightIn(max=230.dp).clickable{viewingPhoto=n.photo})}
+ if(n.body.isNotBlank()){Spacer(Modifier.height(6.dp));Text(n.body,maxLines=4,overflow=TextOverflow.Ellipsis,color=inkBrown)}
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){TextButton(onClick={deleteNote=n}){PixelText("Delete",size=11)}}
  }
  }
  }
@@ -555,7 +630,7 @@ private fun Store.saveNotes(notes:List<Note>){
  Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)){
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
  Row(Modifier.weight(1f).heightIn(min=55.dp).pixelFrame(frame).padding(horizontal=12.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
- PixelIcon("hour",Modifier.size(24.dp))
+ PixelIcon("hour",Modifier.size(24.dp),paperLight)
  val total=remember(refresh){store.totalSeconds()}
  PixelText(timeText(total),size=if(wide)21 else 16,color=paperLight,bold=true)
  }
@@ -590,7 +665,30 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={PixelText("A new hobby",size=18,bold=true)},text={OutlinedTextField(value=name,onValueChange={name=it},singleLine=true,label={Text("Hobby name")})},confirmButton={TextButton(onClick={val n=name.trim().replace("|","");if(n.isNotEmpty()&&n !in hobbies){hobbies=hobbies+n;store.p.edit().putString("hobbies",hobbies.joinToString("|")).apply();refresh++};name="";addDialog=false}){Text("Add")}},dismissButton={TextButton(onClick={addDialog=false}){Text("Cancel")}})
  if(themeDialog||defaultThemeDialog)AlertDialog(onDismissRequest={themeDialog=false;defaultThemeDialog=false},title={PixelText("Artwork theme",size=18,bold=true)},text={Column(Modifier.heightIn(max=380.dp).verticalScroll(rememberScrollState())){themes.keys.forEach{t->Row(Modifier.fillMaxWidth().clickable{if(defaultThemeDialog)store.p.edit().putString("defaultTheme",t).apply()else store.setTheme(monthString,t);refresh++;themeDialog=false;defaultThemeDialog=false}.padding(12.dp)){PixelText(t,size=14)}}}},confirmButton={TextButton(onClick={themeDialog=false;defaultThemeDialog=false}){Text("Close")}})
- deleteNote?.let{n->AlertDialog(onDismissRequest={deleteNote=null},title={Text("Delete this thought?")},text={Text("This removes it from your journal.")},confirmButton={TextButton(onClick={notes=notes.filter{it.id!=n.id};store.saveNotes(notes);deleteNote=null}){Text("Delete")}},dismissButton={TextButton(onClick={deleteNote=null}){Text("Cancel")}})}
+ if(snapDialog)AlertDialog(onDismissRequest={snapDialog=false},title={PixelText("A little snap",size=18,bold=true)},text={
+ Column(verticalArrangement=Arrangement.spacedBy(10.dp)){
+ PixelButton("Take a photo",{snapDialog=false;takeSnap()},Modifier.fillMaxWidth())
+ PixelButton("Choose from gallery",{snapDialog=false;photoPicker.launch("image/*")},Modifier.fillMaxWidth())
+ }
+ },confirmButton={TextButton(onClick={snapDialog=false}){Text("Cancel")}})
+ if(viewingPhoto.isNotEmpty())androidx.compose.ui.window.Dialog(onDismissRequest={viewingPhoto=""}){
+ Column(Modifier.fillMaxWidth().pixelFrame(paperLight).padding(10.dp)){
+ JournalPhoto(File(photoDir,viewingPhoto),Modifier.fillMaxWidth().heightIn(max=520.dp))
+ PixelButton("Close",{viewingPhoto=""},Modifier.fillMaxWidth())
+ }
+ }
+ deleteNote?.let{n->AlertDialog(onDismissRequest={deleteNote=null},title={Text("Delete this thought?")},text={Text("This removes it from your journal.")},confirmButton={TextButton(onClick={notes=notes.filter{it.id!=n.id};store.saveNotes(notes);if(n.photo.isNotEmpty())File(photoDir,n.photo).delete();deleteNote=null}){Text("Delete")}},dismissButton={TextButton(onClick={deleteNote=null}){Text("Cancel")}})}
+}
+@Composable private fun JournalPhoto(file:File,modifier:Modifier=Modifier){
+ val bitmap=remember(file.absolutePath,file.lastModified()){
+ val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+ BitmapFactory.decodeFile(file.absolutePath,bounds)
+ var sample=1
+ while(maxOf(bounds.outWidth,bounds.outHeight)/sample>1600)sample*=2
+ BitmapFactory.decodeFile(file.absolutePath,BitmapFactory.Options().apply{inSampleSize=sample})?.asImageBitmap()
+ }
+ if(bitmap!=null)Image(bitmap=bitmap,contentDescription="Journal photo",modifier=modifier.aspectRatio((bitmap.width.toFloat()/bitmap.height).coerceIn(.7f,2f)),contentScale=ContentScale.Fit)
+ else PixelText("Photo unavailable",size=12)
 }
 private fun channel(ctx:Context){
  val manager=ctx.getSystemService(NotificationManager::class.java)
