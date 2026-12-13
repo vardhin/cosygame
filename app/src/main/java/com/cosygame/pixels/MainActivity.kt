@@ -56,7 +56,65 @@ private val art=listOf(
 "..SS../.SSSS./SWSSWS/SSSSSS",
 "..RR../.RYYR./RRRRRR/.GGGG.",
 "WW..WW/.WWWW./..WW../..WW.."
-).map{it.replace("/","")}
+).map{it.replace("/","")} + listOf(
+ ".O..O.OOOOOOOKOOKO.OWWO.", // Cat
+ ".W..W..WWWW.WKWWKW.WPPW.", // Bunny
+ ".K..K.WWWWWWWKKKKW.WWWW.", // Panda
+ "O....OOOOOOOWKOOKW.WWKW.", // Fox
+ ".G..G.GGGGGGGKGGKG.GYYG.", // Frog
+ "..KK...KKKK..WKKW..OWWO.", // Penguin
+ ".S..S.SSSSSSSKSSKS.SYYS.", // Bear
+ "..YY...YYKYOYYYYY..OOOO.", // Duck
+ "..G...G.G.GGGGGGG...SS..", // Cactus
+ ".P.P...PPPP...GG...GGSG.", // Tulip
+ "..YY...YSSY...YY...GGGG.", // Sunflower
+ ".GG.G.GGGGGG.G.GG...SS..", // Monstera
+ ".P.PP...PP...GGGG...SS..", // Lavender
+ ".G..G.GGGGGG.GGGG..SSSS.", // Succulent
+ "..WW...WYYW...GG...GGGG.", // Daisy
+ ".GGGG.GGGGGG..SS...SSSS.", // Bonsai
+ "..W.W..SSSS.WWWWWB.BBBB.", // Tea cup
+ "RRRRR.YYYYYY.GGGGGBBBBBB", // Books
+ "..Y.....O.....WW...SWWS.", // Candle
+ "..YY...YYYY...SS...SSSS.", // Lamp
+ ".PPPP.PPWPPPPPPWPP.PPPPW", // Yarn
+ "SSSSSSSBNWBSSSSSSSSBBBBS", // Window
+ ".W.W...RRRR.RRRRWR.RRRR.", // Mug
+ "..RR...RRRR.SYYWYSSSBBSS", // Cozy house
+ "..PP...PPPP.WWWWWW.SSSS.", // Cupcake
+ ".SSSS.SSRRSSSR..RS.SSSS.", // Donut
+ ".GGGG.RRWRRR.RRWR...RR..", // Strawberry
+ "..PP...PPPP...SS....SS..", // Ice cream
+ ".SSSS.SKSSKSSSKSSS.SSSS.", // Cookie
+ "..GG...G..G.RR..RRRR..RR", // Cherry
+ ".SSSS.SYYYYSSYWWYS.SSSS.", // Toast
+ "..Y.....R...WWWWWWPPPPPP", // Cake
+ "NNWNNNNWWNNYNWWWNNNNWWNN", // Moon
+ "BBBBBBBWBWBBBBWBWBGGGGGG", // Rain
+ ".RRRR.ROOOOROY..YOGG..GG", // Rainbow
+ "..W....WGW..GGGGGGSSSSSS", // Mountain
+ "BBBBBBBBGGBBBYYYYBBBBBBB", // Island
+ "YYOOYYYOOOOYPPPPPPBBBBBB", // Sunset
+ "..WW...WWWW.WWWWWWBBBBBB", // Cloud
+ "..Y...YYYYYY.YYYY.Y....Y", // Star
+ ".WWWW.WKWKWWWWWWWWW.W.WW", // Ghost
+ "..SS....WW...PPPP..PYYP.", // Potion
+ "..PP...PWP...PPPP...PP..", // Crystal
+ "P....PPP..PP.PYYP...YY..", // Fairy wings
+ "..RR...RWRR.RRRRRR..SS..", // Mushroom
+ "YY....YYW.....SS.....SS.", // Moon wand
+ ".YYYY.SSSSSSSSYYSSSSSSSS", // Treasure
+ ".PPPP.PPYYPPPPWWPP.SSSS.", // Magic book
+)
+private val themes = linkedMapOf(
+ "Surprise me" to art.indices.toList(),
+ "Cute animals" to (24 until 32).toList(),
+ "Plants & flowers" to (32 until 40).toList(),
+ "Cozy objects" to (40 until 48).toList(),
+ "Sweet treats" to (48 until 56).toList(),
+ "Sky & nature" to (56 until 64).toList(),
+ "Little magic" to (64 until 72).toList()
+)
 private fun monthKey()=YearMonth.now().toString()
 private fun week()=((LocalDate.now().dayOfMonth-1)/7).coerceAtMost(3)
 class MainActivity:ComponentActivity(){
@@ -70,7 +128,20 @@ private class Store(val context:Context){
  fun key(h:String,w:Int,m:String=monthKey())="time|"+m+"|"+h+"|"+w
  fun seconds(h:String,w:Int,m:String=monthKey())=p.getLong(key(h,w,m),0)
  fun add(h:String,w:Int,m:String,s:Long){if(s>0)p.edit().putLong(key(h,w,m),seconds(h,w,m)+s).apply()}
- fun picture(h:String,m:String):String {val k="art|"+m+"|"+h;val old=p.getInt(k,-1);val n=if(old>=0)old else Random.nextInt(art.size).also{p.edit().putInt(k,it).apply()};return art[n]}
+ fun theme(h:String)=p.getString("theme|"+h,"Surprise me") ?: "Surprise me"
+ fun setTheme(h:String,t:String){p.edit().putString("theme|"+h,t).apply()}
+ fun picture(h:String,m:String):String {
+   val k="art|"+m+"|"+h
+   val started=(0..3).any{seconds(h,it,m)>0}
+   val old=p.getInt(k,-1)
+   if(old in art.indices && started)return art[old]
+   val pool=themes[theme(h)] ?: art.indices.toList()
+   val seedKey="artSeed"
+   val seed=if(p.contains(seedKey))p.getInt(seedKey,0) else Random.nextInt().also{p.edit().putInt(seedKey,it).apply()}
+   val n=if(started && old in art.indices)old else pool[Random(seed xor (h+"|"+m).hashCode()).nextInt(pool.size)]
+   if(started)p.edit().putInt(k,n).apply()
+   return art[n]
+ }
 }
 @Composable private fun PixelArt(pattern:String,counts:List<Int>,modifier:Modifier=Modifier){
  Canvas(modifier.aspectRatio(1.5f).semantics{contentDescription="Pixel art: "+counts.sum()+" of 24 pixels revealed"}){
@@ -95,6 +166,7 @@ private class Store(val context:Context){
  var sessionWeek by remember{mutableIntStateOf(week())}
  var credited by remember{mutableLongStateOf(0)}
  var addDialog by remember{mutableStateOf(false)}
+ var themeHobby by remember{mutableStateOf<String?>(null)}
  var name by remember{mutableStateOf("")}
  val duration=when(mode){"Pixel"->1800L;"Focus"->1500L;"Break"->300L;else->Long.MAX_VALUE}
  fun stopService(){ctx.stopService(Intent(ctx,TimerService::class.java))}
@@ -119,8 +191,10 @@ private class Store(val context:Context){
  Column(Modifier.padding(16.dp)){
  Text(h,style=MaterialTheme.typography.titleLarge);Text(if(page==2)m else "${counts.sum()} / 24 pixels")
  Spacer(Modifier.height(8.dp));PixelArt(store.picture(h,m),counts,Modifier.fillMaxWidth())
- if(page==0){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){(1..4).forEach{Text("W"+it,fontSize=12.sp)}}
- TextButton(onClick={if(!running){hobby=h;page=1}},enabled=!running){Text("Start a session")}
+ if(page==0){
+ TextButton(onClick={themeHobby=h}){Text("Theme: "+store.theme(h))}
+ Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){(1..4).forEach{Text("W"+it,fontSize=12.sp)}}
+ TextButton(onClick={if(!running){if(hobby!=h){elapsed=0;credited=0};hobby=h;page=1}},enabled=!running){Text("Start a session")}
  TextButton(onClick={store.add(h,week(),monthKey(),1800);refresh++},enabled=m==monthKey()){Text("+ Log 30 min")}
  }
  }
@@ -151,6 +225,20 @@ private class Store(val context:Context){
  BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)){
  if(maxWidth>=600.dp){Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)){NavigationRail{labels.indices.forEach{i->NavigationRailItem(selected=page==i,onClick={page=i},icon={Text(listOf("▦","◷","◇")[i],fontSize=24.sp)},label={nav(i)})}};Box(Modifier.weight(1f)){content()}}}
  else Scaffold(bottomBar={NavigationBar{labels.indices.forEach{i->NavigationBarItem(selected=page==i,onClick={page=i},icon={Text(listOf("▦","◷","◇")[i],fontSize=24.sp)},label={nav(i)})}}}){padding->Box(Modifier.padding(padding)){content()}}
+ }
+ themeHobby?.let{h->
+ AlertDialog(onDismissRequest={themeHobby=null},title={Text("Artwork theme · "+h)},text={
+ Column(Modifier.heightIn(max=420.dp).verticalScroll(rememberScrollState())){
+ Text("Choose the theme of your future mystery pictures. Artwork with logged time stays unchanged.",style=MaterialTheme.typography.bodyMedium)
+ themes.forEach{(label,pool)->
+ Row(Modifier.fillMaxWidth().clickable{store.setTheme(h,label);refresh++;themeHobby=null}.padding(vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+ RadioButton(selected=store.theme(h)==label,onClick={store.setTheme(h,label);refresh++;themeHobby=null})
+ PixelArt(art[pool.first()],listOf(6,6,6,6),Modifier.width(54.dp))
+ Spacer(Modifier.width(12.dp));Text(label,Modifier.weight(1f))
+ }
+ }
+ }
+ },confirmButton={TextButton(onClick={themeHobby=null}){Text("Done")}})
  }
  if(addDialog)AlertDialog(onDismissRequest={addDialog=false},title={Text("A new hobby")},text={OutlinedTextField(value=name,onValueChange={name=it},label={Text("Hobby name")},singleLine=true)},confirmButton={TextButton(onClick={val clean=name.trim().replace("|","");if(clean.isNotEmpty()&&clean !in hobbies){hobbies=hobbies+clean;store.p.edit().putString("hobbies",hobbies.joinToString("|")).apply()};name="";addDialog=false}){Text("Add")}},dismissButton={TextButton(onClick={addDialog=false}){Text("Cancel")}})
 }
