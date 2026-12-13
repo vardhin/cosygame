@@ -6,8 +6,6 @@ import android.graphics.Bitmap
 import android.provider.Settings
 import android.app.role.RoleManager
 import androidx.core.graphics.drawable.toBitmap
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -626,10 +624,10 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  editing=null;draft="";draftPhoto="";photoError=""
  }
- BackHandler(page!=0||homeApp){if(editing!=null){saveDraft()}else if(page!=0)open(0)}
+ BackHandler(page!=0||homeApp){if(editing!=null){saveDraft()}else if(page==6)open(5)else if(page!=0)open(0)}
  @Composable fun header(title:String,extra:(@Composable ()->Unit)?=null){
  Row(Modifier.fillMaxWidth().padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
- IconTile("back","Back to cozy corner",{if(editing!=null)saveDraft()else open(0)},Modifier.size(48.dp))
+ IconTile("back",if(page==6)"Back to settings"else "Back to cozy corner",{if(editing!=null)saveDraft()else if(page==6)open(5)else open(0)},Modifier.size(48.dp))
  PixelText(title,Modifier.weight(1f),size=19,bold=true,align=TextAlign.Center)
  if(extra!=null)extra()else Spacer(Modifier.width(48.dp))
  }
@@ -778,6 +776,8 @@ private fun Store.saveNotes(notes:List<Note>){
  Column(Modifier.fillMaxSize()){
  header("Settings")
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(14.dp)){
+ PixelButton("Apps",{appSearch="";open(6)},Modifier.fillMaxWidth())
+ HorizontalDivider(color=frameLight)
  PixelText("Your corner",size=18,bold=true)
  PixelButton("Import artwork ZIPs",{artPicker.launch(arrayOf("application/zip","application/x-zip-compressed","application/octet-stream"))},Modifier.fillMaxWidth(),enabled=!importing)
  PixelText("$libraryCount private artworks",size=12)
@@ -842,13 +842,7 @@ private fun Store.saveNotes(notes:List<Note>){
  PixelIcon("clock",Modifier.size(23.dp));PixelText(session.hobby+" · "+clockText(session),size=14,color=paperLight,bold=true)
  }
  }
- Spacer(Modifier.weight(1f).fillMaxWidth().pointerInput(Unit){
- var drag=0f
- detectVerticalDragGestures(onDragStart={drag=0f},onDragEnd={if(drag < -48.dp.toPx()){appSearch="";open(6)}}){change,amount->change.consume();drag+=amount}
- })
- Box(Modifier.fillMaxWidth().height(28.dp).clickable(role=Role.Button){appSearch="";open(6)}.semantics{contentDescription="Open apps"},contentAlignment=Alignment.Center){
- Box(Modifier.width(35.dp).height(5.dp).background(paperLight))
- }
+ Spacer(Modifier.weight(1f))
  Row(Modifier.fillMaxWidth().padding(bottom=4.dp),horizontalArrangement=Arrangement.spacedBy(if(wide)22.dp else 16.dp,Alignment.CenterHorizontally)){
  IconTile("clock","Pomodoro",{open(1)},Modifier.size(if(wide)76.dp else 68.dp))
  IconTile("pixels","Pixel tracker",{open(2)},Modifier.size(if(wide)76.dp else 68.dp))
