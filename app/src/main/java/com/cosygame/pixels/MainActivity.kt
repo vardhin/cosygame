@@ -154,6 +154,84 @@ private val artworkThemes=listOf("Paintings","Landscapes")
 private fun validArtTheme(value:String?)=if(value=="Landscapes"||value=="Sky & nature")"Landscapes" else "Paintings"
 private fun artCategory(p:android.content.SharedPreferences,name:String):String=
  validArtTheme(p.getString("artCategory|"+name,if(name.startsWith("zanin_"))"Landscapes"else "Paintings"))
+// Artwork identity from the supplied PD Gallery and Museum Masterpieces credits.
+// The original images are imported locally; this map contains only factual metadata.
+private data class ArtworkLabel(val title:String,val credit:String)
+private val paintingLabels=mapOf(
+ "bierstadt_rocky_mountains" to ArtworkLabel("The Rocky Mountains, Lander's Peak","Albert Bierstadt"),
+ "bingham_fur_traders" to ArtworkLabel("Fur Traders Descending the Missouri","George Caleb Bingham"),
+ "bruegel_harvesters" to ArtworkLabel("The Harvesters","Pieter Bruegel the Elder"),
+ "caravaggio_musicians" to ArtworkLabel("The Musicians","Caravaggio"),
+ "cezanne_card_players" to ArtworkLabel("The Card Players","Paul Cézanne"),
+ "cole_oxbow" to ArtworkLabel("The Oxbow","Thomas Cole"),
+ "david_socrates" to ArtworkLabel("The Death of Socrates","Jacques Louis David"),
+ "degas_dance_class" to ArtworkLabel("The Dance Class","Edgar Degas"),
+ "el_greco_toledo" to ArtworkLabel("View of Toledo","El Greco"),
+ "hokusai_great_wave" to ArtworkLabel("The Great Wave off Kanagawa","Katsushika Hokusai"),
+ "holbein_portrait" to ArtworkLabel("Hermann von Wedigh III","Hans Holbein the Younger"),
+ "homer_gulf_stream" to ArtworkLabel("The Gulf Stream","Winslow Homer"),
+ "klimt_mada_primavesi" to ArtworkLabel("Mäda Primavesi","Gustav Klimt"),
+ "rembrandt_aristotle" to ArtworkLabel("Aristotle with a Bust of Homer","Rembrandt van Rijn"),
+ "rousseau_repast_lion" to ArtworkLabel("The Repast of the Lion","Henri Rousseau"),
+ "sargent_madame_x" to ArtworkLabel("Madame X","John Singer Sargent"),
+ "seurat_circus_sideshow" to ArtworkLabel("Circus Sideshow","Georges Seurat"),
+ "turner_whale_ship" to ArtworkLabel("Whalers","Joseph Mallord William Turner"),
+ "van_gogh_irises" to ArtworkLabel("Irises","Vincent van Gogh"),
+ "van_gogh_straw_hat" to ArtworkLabel("Self-Portrait with a Straw Hat","Vincent van Gogh"),
+ "velazquez_pareja" to ArtworkLabel("Juan de Pareja","Diego Velázquez"),
+ "vermeer_water_pitcher" to ArtworkLabel("Young Woman with a Water Pitcher","Johannes Vermeer"),
+ "vigee_le_brun_self" to ArtworkLabel("Madame Grand","Élisabeth Louise Vigée Le Brun"),
+ "washington_delaware" to ArtworkLabel("Washington Crossing the Delaware","Emanuel Leutze"),
+ "wheat_field_cypresses" to ArtworkLabel("Wheat Field with Cypresses","Vincent van Gogh"),
+ "the-starry-night-gogh" to ArtworkLabel("The Starry Night","Vincent van Gogh"),
+ "the-scream-munch" to ArtworkLabel("The Scream","Edvard Munch"),
+ "the-kiss-klimt" to ArtworkLabel("The Kiss","Gustav Klimt"),
+ "the-japanese-footbridge-monet" to ArtworkLabel("The Japanese Footbridge","Claude Monet"),
+ "the-great-wave-off-kanagawa-hokusai" to ArtworkLabel("The Great Wave off Kanagawa","Katsushika Hokusai"),
+ "great_wave" to ArtworkLabel("The Great Wave off Kanagawa","Katsushika Hokusai"),
+ "girl-with-a-pearl-earring-vermeer" to ArtworkLabel("Girl with a Pearl Earring","Johannes Vermeer"),
+ "american-gothic-wood" to ArtworkLabel("American Gothic","Grant Wood"),
+ "sunflowers-gogh" to ArtworkLabel("Sunflowers","Vincent van Gogh"),
+ "mona-lisa-vinci" to ArtworkLabel("Mona Lisa","Leonardo da Vinci"),
+ "the-birth-of-venus-botticelli" to ArtworkLabel("The Birth of Venus","Sandro Botticelli")
+)
+private val landscapeLabels=mapOf(
+ "creepyhouse" to "Creepy House",
+ "largetown" to "Large Town",
+ "smallcity" to "Small City",
+ "industrialcars" to "Industrial Cars",
+ "miningsite" to "Mining Site",
+ "oilrig" to "Oil Rig",
+ "hillyvillage" to "Hilly Village",
+ "powerlines" to "Power Lines",
+ "steamtrain" to "Steam Train",
+ "rollingfields" to "Rolling Fields",
+ "autumntrees" to "Autumn Trees",
+ "sunnyranch" to "Sunny Ranch",
+ "vintagetrain" to "Vintage Train",
+ "beachshore" to "Beach Shore",
+ "townwithchurch" to "Town with Church",
+ "citywithchurch" to "City with Church",
+ "creepybranches" to "Creepy Branches"
+)
+private fun artworkSourceName(ctx:Context,uri:Uri):String{
+ return runCatching{
+ ctx.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{c->if(c.moveToFirst())c.getString(0)else null}
+ }.getOrNull()?.takeIf{it.isNotBlank()}?:uri.lastPathSegment.orEmpty().substringAfterLast('/')
+}
+private fun artworkLabel(p:android.content.SharedPreferences,file:File):ArtworkLabel?{
+ val raw=p.getString("artSourceName|"+file.name,null)?:file.name
+ val base=raw.substringBeforeLast('.').trim()
+ val key=base.lowercase(Locale.ROOT).removePrefix("museum_").removePrefix("pd_").removePrefix("zanin_")
+ val category=artCategory(p,file.name)
+ if(category=="Paintings")paintingLabels[key]?.let{return it}
+ if(key.matches(Regex("image_[a-f0-9]{64}"))||key.isBlank())return null
+ val title=if(category=="Landscapes")landscapeLabels[key] else null
+ val display=title?:base.removePrefix("museum_").removePrefix("pd_").removePrefix("zanin_").replace('_',' ').replace('-',' ').replace(Regex("([a-z])([A-Z])"),"$1 $2").trim().replaceFirstChar{it.titlecase(Locale.ROOT)}
+ if(display.isBlank())return null
+ return ArtworkLabel(display,if(category=="Landscapes")"Location not provided"else "Artist not provided")
+}
+
 private fun monthKey()=YearMonth.now().toString()
 private fun week()=((LocalDate.now().dayOfMonth-1)/7).coerceAtMost(3)
 private val parchment=Color(0xFFF0D9AC)
@@ -409,9 +487,10 @@ private fun importArtworkImages(ctx:Context,uris:List<Uri>,category:String):ArtI
  val ok=try{tmp.outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}}finally{bitmap.recycle()}
  if(!ok){skipped++;continue}
  val hash=artworkDigest(tmp)
- if(hash in known){prefs.edit().putString("artCategory|"+known.getValue(hash),category).apply();duplicates++;continue}
+ val sourceName=artworkSourceName(ctx,uri)
+ if(hash in known){val existing=known.getValue(hash);prefs.edit().putString("artCategory|"+existing,category).putString("artSourceName|"+existing,sourceName).apply();duplicates++;continue}
  val destination=File(dir,"image_"+hash+".png")
- if(tmp.renameTo(destination)){known[hash]=destination.name;prefs.edit().putString("artCategory|"+destination.name,category).apply();added++}else skipped++
+ if(tmp.renameTo(destination)){known[hash]=destination.name;prefs.edit().putString("artCategory|"+destination.name,category).putString("artSourceName|"+destination.name,sourceName).apply();added++}else skipped++
  }catch(e:Exception){skipped++}
  finally{tmp.delete()}
  }
@@ -646,6 +725,14 @@ private fun Store.saveNotes(notes:List<Note>){
  }
  val actual=remember(refresh,m,people){people.sumOf{store.monthlySeconds(it,m)}}
  PixelText(timeText(actual)+" logged · "+(total/2)+" h goal",size=12)
+ if(fraction>=1f&&imported!=null){
+ val label=remember(artRevision,imported.name){artworkLabel(store.p,imported)}
+ if(label!=null){
+ Spacer(Modifier.height(10.dp))
+ PixelText(label.title,Modifier.fillMaxWidth(),size=16,bold=true,align=TextAlign.Center)
+ PixelText(label.credit,Modifier.fillMaxWidth(),size=12,color=forest,align=TextAlign.Center)
+ }
+ }
  }
  }
  @Composable fun taskSheet(m:String,people:List<String>){
