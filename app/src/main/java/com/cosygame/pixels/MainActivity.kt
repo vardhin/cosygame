@@ -673,8 +673,8 @@ private fun Store.saveNotes(notes:List<Note>){
  val currentHobbies=remember(refresh,currentMonth){store.roster(currentMonth,hobbies)}
  var selectedHobby by remember{mutableStateOf(store.session(currentHobbies.first()).hobby.let{if(it in currentHobbies)it else currentHobbies.first()})}
  var session by remember{mutableStateOf(store.session(selectedHobby))}
- var addDialog by remember{mutableStateOf(false)}
- var name by remember{mutableStateOf("")}
+ var addDialog by rememberSaveable{mutableStateOf(false)}
+ var name by rememberSaveable{mutableStateOf("")}
  var hobbyEditMonth by rememberSaveable{mutableStateOf(monthKey())}
  var hobbyEditId by rememberSaveable{mutableStateOf<String?>(null)}
  var themeDialog by remember{mutableStateOf(false)}
@@ -815,11 +815,13 @@ private fun Store.saveNotes(notes:List<Note>){
  people.forEach{h->
  val seconds=remember(refresh,m,h){store.monthlySeconds(h,m)}
  Column(Modifier.fillMaxWidth().pixelFrame(paperLight).padding(12.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){
- Row(verticalAlignment=Alignment.CenterVertically){
- PixelText(store.hobbyName(m,h),Modifier.weight(1f),bold=true)
- TextButton(onClick={hobbyEditMonth=m;hobbyEditId=h;name=store.hobbyName(m,h);addDialog=true}){PixelText("Edit",size=11)}
- PixelText(timeText(seconds)+" / 12 h",size=12)
+ fun editName(){hobbyEditMonth=m;hobbyEditId=h;name=store.hobbyName(m,h);addDialog=true}
+ val displayName=remember(refresh,m,h){store.hobbyName(m,h)}
+ Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ PixelText(displayName,Modifier.weight(1f).clickable(role=Role.Button,onClickLabel="Rename hobby"){editName()}.padding(vertical=10.dp),bold=true)
+ PixelButton("Edit name",{editName()})
  }
+ PixelText(timeText(seconds)+" / 12 h",size=12)
  Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
  HobbyProgress(seconds,Modifier.weight(1f))
  IconTile("plus","Log 30 minutes for "+store.hobbyName(m,h),{store.add(h,week(),m,1800);refresh++},Modifier.size(48.dp),enabled=m==monthKey())
